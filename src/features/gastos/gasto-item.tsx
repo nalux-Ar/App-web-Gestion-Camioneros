@@ -25,9 +25,16 @@ interface GastoItemProps {
 
 /**
  * Una fila de la lista: toda es un enlace a editar (área táctil ≥ 64 px). Categoría y monto son lo
- * principal; la descripción va truncada a una línea; si es combustible y tiene litros, se muestran
- * junto a la fecha. Si el gasto está vinculado a un viaje, su recorrido va en una línea discreta y truncada.
+ * principal; si es combustible y tiene litros, se muestran junto a la fecha; si el gasto está vinculado
+ * a un viaje, su recorrido va en una línea discreta. La categoría, la descripción y el recorrido ocupan
+ * hasta dos líneas (`line-clamp-2`; sin clases de `display`, que lo anularían).
  * El monto lleva «$» ("$ 5.000", `formatMoney`); los litros, no.
+ *
+ * EL ACOMODO (el mismo de las filas de viajes: `flex-wrap`, sin cortes en px): el monto va a la derecha mientras al texto
+ * le queden al menos 9 rem; si no (pantalla angosta O letra del teléfono grande, porque `rem` crece con la letra), baja
+ * debajo, sigue alineado a la derecha y el texto usa todo el ancho. Al lado, el texto se queda con casi todo el espacio
+ * libre (`grow-[999]`); solo en su renglón, el monto se estira (`flex-auto`). `break-words` + `min-w-0`: una palabra o
+ * una cifra más ancha que la fila se parte en vez de salirse.
  */
 export function GastoItem({ gasto, categoria, volver = '', desdeViaje, camion }: GastoItemProps) {
   const nombre = categoria ? nombreParaMostrar(categoria) : 'Gasto';
@@ -45,20 +52,22 @@ export function GastoItem({ gasto, categoria, volver = '', desdeViaje, camion }:
         state={desdeViaje ? estadoDesdeViaje(desdeViaje.id, desdeViaje.volver, desdeViaje.cliente) : { volver }}
         className="flex min-h-16 items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{nombre}</p>
-          {gasto.descripcion ? <p className="truncate text-base text-muted-foreground">{gasto.descripcion}</p> : null}
-          <p className="text-base text-muted-foreground">{detalle}</p>
-          {viaje ? (
-            <p className="truncate text-base text-muted-foreground">
-              Viaje: {viaje.origen} <span aria-hidden="true">→</span>
-              <span className="sr-only"> a </span> {viaje.destino}
-            </p>
-          ) : null}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="min-w-0 grow-[999] basis-[9rem] break-words">
+            <p className="line-clamp-2 break-words font-medium">{nombre}</p>
+            {gasto.descripcion ? <p className="line-clamp-2 break-words text-base text-muted-foreground">{gasto.descripcion}</p> : null}
+            <p className="text-base text-muted-foreground">{detalle}</p>
+            {viaje ? (
+              <p className="line-clamp-2 break-words text-base text-muted-foreground">
+                Viaje: {viaje.origen} <span aria-hidden="true">→</span>
+                <span className="sr-only"> a </span> {viaje.destino}
+              </p>
+            ) : null}
+          </div>
+          <p className="min-w-0 flex-auto break-words text-right text-base font-semibold tabular-nums">
+            {formatMoney(gasto.monto)}
+          </p>
         </div>
-        <p className="shrink-0 text-right text-base font-semibold tabular-nums">
-          {formatMoney(gasto.monto)}
-        </p>
         <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </Link>
     </li>

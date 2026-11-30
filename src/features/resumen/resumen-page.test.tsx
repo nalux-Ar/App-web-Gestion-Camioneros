@@ -1164,6 +1164,88 @@ describe('pantalla Resumen: viajes del mes', () => {
     }
   });
 
+  // jsdom no aplica CSS: acá se fija la estructura y las clases de las que depende el acomodo (se mide en el navegador).
+  describe('la ganancia va a la derecha mientras entre; si no, baja debajo del recorrido', () => {
+    /** Una fila con ganancia, otra con pérdida y otra sin cobro anotado. */
+    const tresFilas = () =>
+      viajesDa(
+        { total_viajes: 3, ingreso: 123456789, gastos_monto: 3000, ganancia: 123453789 },
+        { viaje_id: V2, total_viajes: 3, ingreso: 1000, gastos_monto: 136000, ganancia: -135000 },
+        { viaje_id: 'b1000000-0000-4000-8000-000000000003', total_viajes: 3, ingreso: null, ganancia: null, origen: 'A'.repeat(80) },
+      );
+    const partesDeLaFila = (li: Element) => {
+      const enlace = li.querySelector('a')!;
+      const texto = enlace.firstElementChild!;
+      const arriba = texto.firstElementChild!;
+      return { enlace, texto, arriba, recorrido: arriba.children[0]!, ganancia: arriba.children[1]! };
+    };
+
+    it('el enlace sigue entero: el texto y, a la derecha y centrada, la flecha (que nunca baja)', async () => {
+      tresFilas();
+      await mount();
+      expect(filasDeViajes()).toHaveLength(3);
+      for (const li of filasDeViajes()) {
+        const { enlace, texto } = partesDeLaFila(li);
+        expect(li.querySelectorAll('a')).toHaveLength(1);
+        expect(enlace.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'min-h-16', 'items-center', 'gap-3']));
+        expect(enlace.className.split(' ')).not.toContain('flex-wrap');
+        expect([...enlace.children].map((el) => el.tagName)).toEqual(['DIV', 'svg']);
+        expect(texto.className).toBe('min-w-0 flex-1 space-y-0.5');
+        expect(enlace.lastElementChild!.getAttribute('class')!.split(' ')).toContain('shrink-0');
+      }
+    });
+
+    it('el renglón de arriba parte (`flex-wrap`); primero el recorrido, con 7,5 rem de mínimo (crece con la letra) y casi todo el espacio libre', async () => {
+      tresFilas();
+      await mount();
+      for (const li of filasDeViajes()) {
+        const { arriba, recorrido, ganancia } = partesDeLaFila(li);
+        expect(arriba.className).toBe('flex flex-wrap items-start gap-x-3 gap-y-0.5');
+        expect(arriba.children).toHaveLength(2);
+        expect(recorrido.className).toBe('line-clamp-2 min-w-0 grow-[999] basis-[7.5rem] break-words font-medium');
+        expect(recorrido.textContent).toContain('→');
+        expect(ganancia.hasAttribute('data-ganancia')).toBe(true);
+      }
+    });
+
+    it('la ganancia (también "Pérdida" y "Sin cobro anotado") se estira sola en su renglón, a la derecha, y puede achicarse', async () => {
+      tresFilas();
+      await mount();
+      const [gana, pierde, sinCobro] = filasDeViajes().map((li) => partesDeLaFila(li).ganancia);
+      expect(gana!.className).toBe('min-w-0 flex-auto break-words text-right');
+      expect(pierde!.className).toBe('min-w-0 flex-auto break-words text-right');
+      expect(sinCobro!.className).toBe('min-w-0 flex-auto break-words text-right text-base text-muted-foreground');
+      expect([...gana!.children].map((el) => plano(el.textContent))).toEqual(['Ganancia', '$ 123.453.789']);
+      expect([...pierde!.children].map((el) => plano(el.textContent))).toEqual(['Pérdida', '-$ 135.000']);
+      expect(pierde!.children[1]!.className.split(' ')).toContain('text-destructive-text');
+      expect(sinCobro!.textContent).toBe('Sin cobro anotado');
+    });
+
+    it('debajo siguen la fecha y la plata, que también parten una palabra o una cifra más ancha que la fila', async () => {
+      tresFilas();
+      await mount();
+      for (const li of filasDeViajes()) {
+        const { texto, arriba } = partesDeLaFila(li);
+        const resto = [...texto.children].slice(1);
+        expect(texto.children[0]).toBe(arriba);
+        expect(resto.map((el) => el.className)).toEqual(['break-words text-base text-muted-foreground', 'break-words text-base text-muted-foreground']);
+      }
+    });
+
+    it('nada impide el acomodo: ni columnas que no ceden (salvo la flecha), ni texto sin corte, ni cortes por ancho en px', async () => {
+      tresFilas();
+      await mount();
+      for (const li of filasDeViajes()) {
+        const { texto } = partesDeLaFila(li);
+        const clases = [texto, ...texto.querySelectorAll('[class]')].flatMap((el) => el.getAttribute('class')!.split(' '));
+        for (const clase of clases) {
+          expect(clase).not.toMatch(/^(shrink-0|flex-none|whitespace-nowrap|truncate|break-all)$/);
+          expect(clase).not.toMatch(/^(sm|md|lg|xl|min-\[[^\]]*\]|max-\[[^\]]*\]):|px\]/);
+        }
+      }
+    });
+  });
+
   it('mientras carga: `aria-busy`; si falla, su "Reintentar" pide SOLO los viajes y lo demás se ve', async () => {
     let estado: 'cargando' | 'falla' | 'ok' = 'cargando';
     route.viajes = () => (estado === 'cargando' ? new Promise(() => {}) : estado === 'falla' ? sinRed() : ok([viajeFila({ total_viajes: 1 })]));

@@ -62,9 +62,15 @@ export function ViajesDelMes({ mes, enCurso, viajes }: ViajesDelMesProps) {
 }
 
 /**
- * Una fila: toda es un enlace al detalle (≥ 64 px de alto). Arriba el recorrido y, a la derecha, la ganancia ("Ganancia" /
- * "Pérdida" con la palabra y el monto con "−" delante si es pérdida, o "Sin ingreso"); debajo la fecha, el camión y los
- * km; y el ingreso y los gastos del viaje.
+ * Una fila: toda es un enlace al detalle (≥ 64 px de alto). Arriba el recorrido y la ganancia ("Ganancia" / "Pérdida" con
+ * la palabra y el monto con "−" delante si es pérdida, o "Sin cobro anotado"); debajo la fecha, el camión y los km; y el
+ * ingreso y los gastos del viaje.
+ *
+ * EL ACOMODO (`flex-wrap`, sin cortes en px): la ganancia va a la derecha mientras al recorrido le queden al menos
+ * 7,5 rem; si no (pantalla angosta O letra del teléfono grande, porque `rem` crece con la letra), baja entre el recorrido y
+ * la fecha, sigue alineada a la derecha y el recorrido usa todo el ancho. Al lado, el recorrido se queda con casi todo el
+ * espacio libre (`grow-[999]`); sola en su renglón, la ganancia se estira (`flex-auto`). `break-words` + `min-w-0`: una
+ * palabra o una cifra más ancha que la fila se parte en vez de salirse.
  */
 function ViajeDelResumenItem({ viaje, volver }: { viaje: ViajeDelResumen; volver: string }) {
   const detalle = [
@@ -85,17 +91,17 @@ function ViajeDelResumenItem({ viaje, volver }: { viaje: ViajeDelResumen; volver
         className="flex min-h-16 items-center gap-3 rounded-lg border border-border bg-background px-4 py-3 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="flex items-start justify-between gap-3">
-            <p className="line-clamp-2 min-w-0 break-words font-medium">
+          <div className="flex flex-wrap items-start gap-x-3 gap-y-0.5">
+            <p className="line-clamp-2 min-w-0 grow-[999] basis-[7.5rem] break-words font-medium">
               {viaje.origen} <span aria-hidden="true">→</span>
               <span className="sr-only"> a </span> {viaje.destino}
             </p>
             {ganancia === null ? (
-              <p data-ganancia="" className="shrink-0 text-right text-base text-muted-foreground">
+              <p data-ganancia="" className="min-w-0 flex-auto break-words text-right text-base text-muted-foreground">
                 {SIN_INGRESO}
               </p>
             ) : (
-              <p data-ganancia="" className="shrink-0 text-right">
+              <p data-ganancia="" className="min-w-0 flex-auto break-words text-right">
                 <span className="block text-base text-muted-foreground">{etiquetaResultado(ganancia)}</span>{' '}
                 <span className={cn('block font-semibold tabular-nums', ganancia < 0 && 'text-destructive-text')}>
                   {formatResultado(ganancia)}
@@ -103,8 +109,8 @@ function ViajeDelResumenItem({ viaje, volver }: { viaje: ViajeDelResumen; volver
               </p>
             )}
           </div>
-          <p className="text-base text-muted-foreground">{detalle}</p>
-          <p className="text-base text-muted-foreground">{plata}</p>
+          <p className="break-words text-base text-muted-foreground">{detalle}</p>
+          <p className="break-words text-base text-muted-foreground">{plata}</p>
         </div>
         <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </Link>

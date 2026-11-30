@@ -194,13 +194,14 @@ describe('lista de gastos: el viaje vinculado', () => {
     for (const columna of ['id', 'categoria_id', 'fecha', 'monto', 'descripcion', 'litros', 'created_at']) expect(select).toContain(columna);
   });
 
-  it('un gasto vinculado muestra "Viaje: Pilar → Villa María" en una linea discreta y truncada', async () => {
+  it('un gasto vinculado muestra "Viaje: Pilar → Villa María" en una linea discreta, de hasta dos renglones', async () => {
     await mount();
     const [linea] = lineasDeViaje(itemOf(G_CON));
     expect(linea).toBeDefined();
     // Con el "a" oculto a la vista para el lector de pantalla entre la flecha y el destino.
     expect(linea!.textContent!.replace(/\s+/g, ' ')).toBe('Viaje: Pilar → a Villa María');
-    expect(linea!.className).toContain('truncate');
+    expect(linea!.className.split(' ')).toContain('line-clamp-2');
+    expect(linea!.className.split(' ')).not.toContain('truncate');
     expect(linea!.className).toContain('text-base');
     expect(linea!.className).toContain('text-muted-foreground'); // discreta: mismo tono que la fecha
   });
@@ -221,11 +222,14 @@ describe('lista de gastos: el viaje vinculado', () => {
     expect(item.textContent).toContain('Lavado');
   });
 
-  it('un viaje con nombres largos no desborda: la linea es de UNA sola linea (truncate)', async () => {
+  it('un viaje con nombres largos no desborda: hasta DOS renglones (line-clamp-2), partiendo una palabra larguísima', async () => {
     await mount();
     const [linea] = lineasDeViaje(itemOf(G_LARGO));
-    expect(linea!.className).toContain('truncate');
-    expect(linea!.closest('.min-w-0')).not.toBeNull(); // el contenedor flexible permite que el texto se corte
+    const clases = linea!.className.split(' ');
+    expect(clases).toEqual(expect.arrayContaining(['line-clamp-2', 'break-words']));
+    // Ni una sola línea, ni una clase de `display` que le gane a `line-clamp`.
+    expect(clases.filter((c) => /^(truncate|whitespace-nowrap|line-clamp-(1|[3-9]|none)|block|inline|inline-block|flex|grid|contents)$/.test(c))).toEqual([]);
+    expect(linea!.closest('.min-w-0')).not.toBeNull(); // el contenedor flexible permite que el texto se parta
   });
 
   it('los litros de combustible y el resto de la fila siguen igual', async () => {

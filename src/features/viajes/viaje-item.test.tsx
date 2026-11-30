@@ -53,8 +53,8 @@ async function montar(v: ViajeDeLista) {
 }
 
 const fila = () => container.querySelector('a')!.textContent!;
-/** El texto de cobro de la derecha, si hay. */
-const cobro = () => container.querySelector('a > p.font-semibold')?.textContent ?? null;
+/** El texto de cobro, si hay (dentro del enlace, en la caja que lo acomoda al lado o debajo del texto). */
+const cobro = () => container.querySelector('a > div > p.font-semibold')?.textContent ?? null;
 
 describe('ViajeItem: «Cobraste $ …»', () => {
   it('con ingreso: «Cobraste $ 150.000»', async () => {
@@ -81,11 +81,84 @@ describe('ViajeItem: «Cobraste $ …»', () => {
 
   it('el «$» y la cifra no se separan: el cobro se parte entre «Cobraste» y «$ 150.000» (ancho mínimo), nunca entre el «$» y la cifra', async () => {
     await montar(viaje({ ingreso: 150000 }));
-    const p = container.querySelector('a > p.font-semibold')!;
-    expect(p.className).toContain('w-min');
-    expect(p.className).toContain('shrink-0');
+    const p = container.querySelector('a > div > p.font-semibold')!;
+    expect(p.className.split(' ')).toContain('w-min');
     expect(p.textContent).toMatch(/\$\xa0\d/);
     expect(p.textContent).not.toMatch(/\$ \d/); // ningún espacio común entre el «$» y la cifra
+  });
+});
+
+// jsdom no aplica CSS: acá se fija la estructura y las clases de las que depende el acomodo (se mide en el navegador).
+describe('ViajeItem: el cobro va al lado mientras entre; si no, baja debajo del texto', () => {
+  const enlace = () => container.querySelector('a')!;
+  const caja = () => enlace().firstElementChild as HTMLElement;
+  const texto = () => caja().firstElementChild as HTMLElement;
+  const conTodo = () => montar(viaje({ ingreso: 246810, km_recorridos: 400 }));
+
+  it('la fila entera sigue siendo UN enlace de 64 px como mínimo, con la caja y la flecha centrada a la derecha', async () => {
+    await conTodo();
+    expect(container.querySelectorAll('a')).toHaveLength(1);
+    expect(enlace().getAttribute('href')).toBe('/viajes/v-1');
+    expect(enlace().className.split(' ')).toEqual(expect.arrayContaining(['flex', 'min-h-16', 'items-center', 'gap-3']));
+    expect(enlace().className.split(' ')).not.toContain('flex-wrap'); // la flecha nunca baja
+    expect([...enlace().children].map((el) => el.tagName)).toEqual(['DIV', 'svg']);
+    const flecha = enlace().lastElementChild!;
+    expect(flecha.getAttribute('class')!.split(' ')).toContain('shrink-0');
+    expect(flecha.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('la caja parte en renglones (`flex-wrap`) y ocupa lo que deja la flecha', async () => {
+    await conTodo();
+    expect(caja().className).toBe('flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1');
+  });
+
+  it('el texto pide 9 rem como mínimo (crece con la letra) y se queda con casi todo el espacio libre', async () => {
+    await conTodo();
+    expect(texto().tagName).toBe('DIV');
+    expect(texto().className).toBe('min-w-0 grow-[999] basis-[9rem] break-words');
+    expect([...texto().querySelectorAll(':scope > p')].map((p) => p.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
+      'Rosario → a Córdoba',
+      '12 oct · 2 entregas',
+      '400 km',
+    ]);
+    expect(texto().firstElementChild!.className).toBe('line-clamp-2 break-words font-medium');
+  });
+
+  it('el cobro va DESPUÉS del texto, mide lo justo al lado y se estira cuando queda solo; puede achicarse y partir una cifra enorme', async () => {
+    await conTodo();
+    expect(caja().children).toHaveLength(2);
+    const monto = caja().children[1]!;
+    expect(monto.tagName).toBe('P');
+    expect(monto.textContent).toBe('Cobraste $\xa0246.810');
+    expect(monto.className).toBe('w-min min-w-0 flex-auto break-words text-right text-base font-semibold tabular-nums');
+  });
+
+  it('sin cobro anotado, la caja lleva solo el texto', async () => {
+    await montar(viaje({ ingreso: null }));
+    expect([...caja().children]).toEqual([texto()]);
+    expect(texto().textContent).toContain('Rosario');
+  });
+
+  it('nada impide el acomodo: ni columnas que no ceden, ni texto sin corte, ni cortes por ancho en px', async () => {
+    await montar(viaje({ ingreso: 123456789, origen: 'A'.repeat(80), destino: 'B'.repeat(80), camion_id: 'c-1' }));
+    const clases = [caja(), ...caja().querySelectorAll('[class]')].flatMap((el) => el.getAttribute('class')!.split(' '));
+    for (const clase of clases) {
+      expect(clase).not.toMatch(/^(shrink-0|flex-none|whitespace-nowrap|truncate|break-all)$/);
+      expect(clase).not.toMatch(/^(sm|md|lg|xl|min-\[[^\]]*\]|max-\[[^\]]*\]):|px\]/);
+    }
+  });
+
+  it('el camión sigue en la línea de la fecha y las entregas', async () => {
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ul>
+            <ViajeItem viaje={viaje({ ingreso: 1000 })} volver="" camion="AB 123 CD" />
+          </ul>
+        </MemoryRouter>,
+      );
+    });
+    expect(texto().children[1]!.textContent).toBe('12 oct · 2 entregas · AB 123 CD');
   });
 });
 
