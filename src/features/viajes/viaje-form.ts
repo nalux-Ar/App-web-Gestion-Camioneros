@@ -25,14 +25,10 @@ import { MAX_ENTREGAS, MAX_INCIDENCIAS, MAX_OBSERVACIONES, MAX_TEXTO } from './c
 
 /**
  * Kilometraje: la base NO deja mezclar los dos modos en una misma fila (`viajes_chk_modo_km`: o inicial /
- * final, o recorridos). El formulario muestra uno a la vez y del inactivo manda `null`.
+ * final, o recorridos). El formulario muestra uno a la vez y del inactivo manda `null`. En un viaje nuevo es
+ * `recorridos` (el total del viaje); `inicial-final` son los dos números del tablero.
  */
 export type KmModo = 'inicial-final' | 'recorridos';
-
-export const KM_MODO_OPTIONS: ReadonlyArray<{ value: KmModo; label: string }> = [
-  { value: 'inicial-final', label: 'Inicial y final' },
-  { value: 'recorridos', label: 'Recorridos' },
-];
 
 /** Una fila de la sección "Entregas". */
 export interface EntregaFormRow {
@@ -80,7 +76,10 @@ export type ViajeFormField =
   | 'ingreso'
   | 'observaciones';
 
-/** Orden en pantalla: se usa para llevar el foco al PRIMER campo con error (las entregas van después). */
+/**
+ * Orden de la validación (`firstFocusTarget` y el `focus` de `validateViajeForm`; las entregas van después). La
+ * pantalla muestra los campos en OTRO orden y el foco del formulario sigue ese: ver `viaje-orden-visual.ts`.
+ */
 export const VIAJE_FIELD_ORDER: readonly ViajeFormField[] = [
   'fecha',
   'origen',
@@ -125,7 +124,7 @@ export function emptyViajeValues(today: string): ViajeFormValues {
     origen: '',
     destino: '',
     camionId: '',
-    kmModo: 'inicial-final',
+    kmModo: 'recorridos',
     kmInicial: '',
     kmFinal: '',
     kmRecorridos: '',
@@ -156,11 +155,11 @@ export interface ViajeEditable {
 }
 
 /**
- * Al editar, el modo se deduce de lo guardado: si `km_recorridos` no es null → "Recorridos"; si no
- * (inicial / final, o sin km) → "Inicial y final", que es el modo por defecto.
+ * Al editar, el modo se deduce de lo guardado: con km inicial o final → "inicial-final"; si no (tiene
+ * recorridos, o no tiene km) → "recorridos", que es el modo por defecto.
  */
-export function kmModoDe(viaje: Pick<ViajeEditable, 'km_recorridos'>): KmModo {
-  return fromDbNumber(viaje.km_recorridos) !== null ? 'recorridos' : 'inicial-final';
+export function kmModoDe(viaje: Pick<ViajeEditable, 'km_inicial' | 'km_final'>): KmModo {
+  return fromDbNumber(viaje.km_inicial) !== null || fromDbNumber(viaje.km_final) !== null ? 'inicial-final' : 'recorridos';
 }
 
 export function valuesFromViaje(viaje: ViajeEditable, newKey: () => string = generateUuid): ViajeFormValues {
@@ -245,7 +244,8 @@ export const ORIGEN_VACIO_MESSAGE = 'Escribe el origen del viaje.';
 export const DESTINO_VACIO_MESSAGE = 'Escribe el destino del viaje.';
 export const origenLargoMessage = () => `El origen puede tener hasta ${MAX_TEXTO} caracteres.`;
 export const destinoLargoMessage = () => `El destino puede tener hasta ${MAX_TEXTO} caracteres.`;
-export const OBSERVACIONES_LARGO_MESSAGE = `Las observaciones pueden tener hasta ${MAX_OBSERVACIONES} caracteres.`;
+/** En pantalla el campo se llama «Nota»; la columna de la base sigue siendo `observaciones`. */
+export const OBSERVACIONES_LARGO_MESSAGE = `La nota puede tener hasta ${MAX_OBSERVACIONES} caracteres.`;
 export const INCIDENCIAS_LARGO_MESSAGE = `Los problemas o novedades pueden tener hasta ${MAX_INCIDENCIAS} caracteres.`;
 export const KM_INICIAL_FALTA_MESSAGE = 'Escribe también el km de salida, o borra el de llegada.';
 export const KM_FINAL_MENOR_MESSAGE = 'El km final no puede ser menor que el inicial.';

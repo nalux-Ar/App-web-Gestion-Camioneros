@@ -280,7 +280,7 @@ afterEach(async () => {
 // Datos del viaje
 // ---------------------------------------------------------------------------
 describe('detalle de un viaje: los datos', () => {
-  it('muestra origen → destino como titulo (la flecha es decorativa y el lector de pantalla oye "a"), fecha, km, ingreso y observaciones', async () => {
+  it('muestra origen → destino como titulo (la flecha es decorativa y el lector de pantalla oye "a"), fecha, km, ingreso y la nota', async () => {
     await mount();
     const h1 = document.querySelector('h1')!;
     expect(h1.textContent).toContain('Rosario');
@@ -296,6 +296,9 @@ describe('detalle de un viaje: los datos', () => {
     expect(datos.textContent).toContain(plata(15000.5));
     expect(datos.textContent).toContain('Todo bien');
     expect(datos.textContent).toContain('Segunda línea');
+    const dtNota = [...datos.querySelectorAll('dt')].find((dt) => dt.textContent === 'Nota')!;
+    expect(dtNota.nextElementSibling!.textContent).toBe('Todo bien\nSegunda línea');
+    expect(datos.textContent).not.toMatch(/observaci/i);
   });
 
   it('con km recorridos muestra ese valor', async () => {
@@ -311,12 +314,13 @@ describe('detalle de un viaje: los datos', () => {
     expect(section('Datos del viaje').textContent).not.toMatch(/\d km/);
   });
 
-  it('sin km ni ingreso ni observaciones: "Sin anotar" y no aparece el bloque de observaciones', async () => {
+  it('sin km ni ingreso ni nota: "Sin anotar" y no aparece el bloque de la nota', async () => {
     route.viaje = () => ok(vista({ km_inicial: null, km_final: null, km_recorridos: null, ingreso: null, observaciones: null }));
     await mount();
     const datos = section('Datos del viaje');
     expect(datos.textContent).toContain('Sin anotar');
-    expect(datos.textContent).not.toContain('Observaciones');
+    expect([...datos.querySelectorAll('dt')].map((dt) => dt.textContent)).not.toContain('Nota');
+    expect(datos.textContent).not.toMatch(/observaci/i);
     expect(datos.textContent).not.toContain(plata(0));
   });
 

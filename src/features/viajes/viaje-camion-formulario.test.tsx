@@ -191,7 +191,8 @@ const selectCamion = () => byId<HTMLSelectElement>('viaje-camion');
 const errorCamion = () => byId('viaje-camion-error')?.textContent ?? '';
 /** La línea "Camión: AB 123 CD" (Etapa 5c), o null si no se muestra. */
 const lineaCamion = () => byId('viaje-camion-linea')?.textContent ?? null;
-const botonCambiar = () => buttons().find((b) => b.textContent === 'Cambiar') ?? null;
+// El «Cambiar» del CAMIÓN (la fecha también tiene un «Cambiar», con su propio nombre: «Cambiar la fecha»).
+const botonCambiar = () => buttons().find((b) => b.textContent === 'Cambiar' && b.getAttribute('aria-label') === 'Cambiar el camión') ?? null;
 const ayudaCamion = () => byId('viaje-camion-ayuda')?.textContent ?? null;
 const hintCamion = () => byId('viaje-camion-hint')?.textContent ?? null;
 
@@ -309,7 +310,7 @@ describe('viaje nuevo: el camión según los camiones de la cuenta', () => {
     expect(crearCalls()).toHaveLength(0);
   });
 
-  it('2 activos: botones de un toque SIN preselección, entre Destino y Kilometraje', async () => {
+  it('2 activos: botones de un toque SIN preselección, entre Destino y «Lo que cobraste»', async () => {
     route.camiones = () => ok([B, A, X]);
     await mount();
     expect(radios().map((r) => r.closest('label')!.textContent)).toEqual(['AB 123 CD', 'ABC 123']);
@@ -319,6 +320,7 @@ describe('viaje nuevo: el camión según los camiones de la cuenta', () => {
     expect(legend).not.toBeNull();
     const destino = byId('viaje-destino')!;
     expect(destino.compareDocumentPosition(radios()[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(radios()[0]!.compareDocumentPosition(byId('viaje-ingreso')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('2 activos sin elegir: "Elige el camión.", foco en el primer botón, no se manda nada', async () => {
@@ -630,9 +632,9 @@ describe('viaje nuevo: el camión activo (Etapa 5c)', () => {
     expect(cambiar.getAttribute('aria-label')).toBe('Cambiar el camión');
     expect(ayudaCamion()).toBe('Es tu camión activo. Si eliges otro aquí, tu camión activo no cambia.');
     expect(cambiar.getAttribute('aria-describedby')).toBe('viaje-camion-ayuda');
-    // La línea va entre Destino y Kilometraje, como el selector.
+    // La línea va entre Destino y «Lo que cobraste», como el selector.
     expect(byId('viaje-destino')!.compareDocumentPosition(byId('viaje-camion-linea')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(byId('viaje-camion-linea')!.compareDocumentPosition(byId('viaje-km-modo-0')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(byId('viaje-camion-linea')!.compareDocumentPosition(byId('viaje-ingreso')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await llenarLoMinimo();
     await guardar();
     expect(rpcArgs(crearCalls()[0]!).p_camion_id).toBe(B.id);

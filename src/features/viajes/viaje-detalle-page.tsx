@@ -225,7 +225,7 @@ interface DatosDelViajeProps {
 }
 
 /**
- * Fecha, camión, kilometraje, ingreso y observaciones, y el acceso a editar el viaje. La fila "Camión" solo aparece si la
+ * Fecha, camión, kilometraje, ingreso y la nota, y el acceso a editar el viaje. La fila "Camión" solo aparece si la
  * cuenta tiene camiones: con el del viaje (su patente, "(archivado)" si lo está) o "Sin asignar" si el viaje no tiene.
  */
 function DatosDelViaje({ viaje, volver, desdeCliente, camiones }: DatosDelViajeProps) {
@@ -267,7 +267,7 @@ function DatosDelViaje({ viaje, volver, desdeCliente, camiones }: DatosDelViajeP
         </div>
         {viaje.observaciones ? (
           <div className="col-span-2">
-            <dt className="text-base text-muted-foreground">Observaciones</dt>
+            <dt className="text-base text-muted-foreground">Nota</dt>
             <dd className="whitespace-pre-line break-words text-base">{viaje.observaciones}</dd>
           </div>
         ) : null}

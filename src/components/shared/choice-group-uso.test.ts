@@ -55,11 +55,12 @@ describe('quién usa `apilarEnAngosto` en los grupos de botones', () => {
       'src/features/camiones/camion-selector.tsx',
       'src/features/devoluciones/devolucion-formulario.tsx',
       'src/features/gastos/gasto-formulario.tsx',
-      'src/features/viajes/viaje-formulario.tsx',
     ]) {
       expect(archivos.has(esperado), esperado).toBe(true);
     }
-    expect(usos.length).toBeGreaterThanOrEqual(7);
+    // El formulario de viaje ya no usa ninguno: las dos formas de anotar los km se eligen con un botón («Anotar los del tablero»).
+    expect(archivos.has('src/features/viajes/viaje-formulario.tsx')).toBe(false);
+    expect(usos.length).toBeGreaterThanOrEqual(6);
   });
 
   it('solo lo pasa el método de pago de «Nuevo gasto» (el de campoMetodoDePago), y con columns={2}', () => {

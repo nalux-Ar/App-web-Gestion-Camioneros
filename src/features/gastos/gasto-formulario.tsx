@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router';
 
 import { ChoiceGroup } from '@/components/shared/choice-group';
 import { ConfirmDelete } from '@/components/shared/confirm-delete';
-import { DateField } from '@/components/shared/date-field';
+import { FechaPlegada } from '@/components/shared/fecha-plegada';
 import { InlineError } from '@/components/shared/inline-error';
 import { MultiChoiceGroup } from '@/components/shared/multi-choice-group';
 import { NumberField } from '@/components/shared/number-field';
@@ -32,9 +32,10 @@ import { useViajesRecientes } from '@/features/viajes/use-viajes';
 import { rutaDelViaje, type DesdeViaje, type DetalleAviso } from '@/features/viajes/viaje-navegacion';
 import { etiquetaDeViaje, opcionesDeViaje, type ViajeOpcion } from '@/features/viajes/viaje-opciones';
 import { mapDataError, RecordNotFoundError } from '@/lib/data-errors';
-import { isValidDateString, todayLocal } from '@/lib/dates';
+import { todayLocal } from '@/lib/dates';
 import { formatMoney } from '@/lib/numbers';
 import { charLength } from '@/lib/text';
+import { useFechaPlegada } from '@/lib/use-fecha-plegada';
 import { useSubmitFeedback } from '@/lib/use-submit-feedback';
 import {
   categoriasParaElegir,
@@ -57,7 +58,6 @@ import {
 } from './constants';
 import { EmpezarDeNuevo } from './empezar-de-nuevo';
 import { claveDeCategoria, nuevoEnvio, reiniciarEnvio, type EnvioDeLaCarga } from './gasto-envio';
-import { BOTON_CAMBIAR_FECHA, NOMBRE_CAMBIAR_FECHA, ROTULO_FECHA, textoDeLaFecha } from './gasto-fecha-textos';
 import {
   emptyGastoValues,
   previewPrecioPorLitro,
@@ -293,10 +293,6 @@ export function GastoFormulario({
       : CARGA_VACIA,
   );
   const [fecha, setFecha] = useState(valoresIniciales.fecha);
-  // La fecha va plegada («Fecha: hoy» y «Cambiar»): el campo se despliega al tocar «Cambiar» o ante un error de la fecha, y una vez
-  // abierto queda abierto (aunque se corrija el error o se vuelva a hoy). Una fecha que no se entiende (la base acepta cosas raras) no se
-  // puede resumir en una línea: el campo arranca abierto.
-  const [fechaAbierta, setFechaAbierta] = useState(() => !isValidDateString(valoresIniciales.fecha));
   // El pliegue «Agregar nota o viaje» (la nota de cada categoría común y el viaje). `pliegueAbierto` = ya se abrió: con el botón, por un
   // error o porque en algún momento hubo algo adentro (más abajo). Una vez abierto queda abierto, como la fecha.
   const [pliegueAbierto, setPliegueAbierto] = useState(false);
@@ -308,6 +304,10 @@ export function GastoFormulario({
     tanqueLleno: valoresIniciales.tanqueLleno,
   });
   const [errores, setErrores] = useState<ErroresDeCarga>(SIN_ERRORES);
+  // La fecha va plegada («Fecha: hoy» y «Cambiar»): el campo se despliega al tocar «Cambiar» o ante un error de la fecha, y una vez
+  // abierto queda abierto (aunque se corrija el error o se vuelva a hoy); una fecha que no se entiende arranca abierta (ver
+  // `useFechaPlegada`, la misma regla en «Nuevo viaje»).
+  const fechaPlegada = useFechaPlegada(valoresIniciales.fecha, errores.compartidos.fecha);
   // El id del DOM al que llevar el foco, ya resuelto (depende de lo que se ve): se pide con un contador nuevo cada vez.
   const [focusRequest, setFocusRequest] = useState<{ domId: string; n: number } | null>(null);
   const [gone, setGone] = useState(false);
@@ -488,7 +488,7 @@ export function GastoFormulario({
 
   /** «Cambiar»: se reemplaza la fila por el campo y el foco pasa a él (el efecto del foco corre cuando el campo ya existe). */
   function abrirFecha() {
-    setFechaAbierta(true);
+    fechaPlegada.abrir();
     pedirFoco(IDS.fecha);
   }
 
@@ -532,9 +532,8 @@ export function GastoFormulario({
 
   function mostrarErrores(nuevos: ErroresDeCarga, disposicion: 'una' | 'varias', claves: readonly string[]) {
     setErrores(nuevos);
-    // Un error de la fecha nunca queda escondido en la fila plegada: se abre el campo en el MISMO ciclo que se pinta el error (todo
-    // esto va junto en un solo render), así cuando corre el efecto del foco el campo ya existe.
-    if (nuevos.compartidos.fecha !== undefined) setFechaAbierta(true);
+    // Un error de la fecha nunca queda escondido en la fila plegada: `useFechaPlegada` abre el campo en el MISMO render que pinta el
+    // error, así cuando corre el efecto del foco el campo ya existe.
     // Lo mismo con el pliegue «Agregar nota o viaje»: un error del viaje o de una nota (p. ej. de largo) lo abre en este mismo render. Con
     // la validación de hoy esos errores implican algo adentro (ya se vería abierto); esto lo garantiza igual si la validación cambia.
     if (
@@ -867,25 +866,17 @@ export function GastoFormulario({
 
   // La fecha: casi siempre es la de hoy, así que va plegada en una fila («Fecha: hoy» y «Cambiar»). Con «Cambiar» (o ante un error de la
   // fecha) se reemplaza por el campo de siempre, con el mismo id, los mismos límites y el mismo error. Es una sola para toda la carga.
-  const campoFecha = fechaAbierta ? (
-    <DateField
+  const campoFecha = (
+    <FechaPlegada
       id={IDS.fecha}
-      label="Fecha"
       min={MIN_FECHA}
-      max={today}
+      today={today}
       value={fecha}
       onChange={handleFechaChange}
+      abierta={fechaPlegada.visible}
+      onAbrir={abrirFecha}
       error={errores.compartidos.fecha}
     />
-  ) : (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <p id={`${IDS.fecha}-linea`} className="text-base">
-        {ROTULO_FECHA} <span className="font-semibold">{textoDeLaFecha(fecha, today)}</span>
-      </p>
-      <Button type="button" variant="outline" aria-label={NOMBRE_CAMBIAR_FECHA} onClick={abrirFecha}>
-        {BOTON_CAMBIAR_FECHA}
-      </Button>
-    </div>
   );
 
   const campoViaje = (

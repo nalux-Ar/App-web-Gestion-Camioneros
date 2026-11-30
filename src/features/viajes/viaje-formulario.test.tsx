@@ -316,8 +316,6 @@ const buttonByText = (text: string) => buttons().find((b) => b.textContent?.incl
 const labelOf = (controlId: string) => document.querySelector<HTMLLabelElement>(`label[for="${controlId}"]`);
 const selectsDeCliente = () => [...document.querySelectorAll<HTMLSelectElement>('select[id^="entrega-"][id$="-cliente"]')];
 const textareasDeIncidencias = () => [...document.querySelectorAll<HTMLTextAreaElement>('textarea[id^="entrega-"][id$="-incidencias"]')];
-const radio = (label: string) =>
-  [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest('label')?.textContent?.includes(label))!;
 const titulosDeEntrega = () => [...document.querySelectorAll('h3')].map((e) => e.textContent);
 
 async function click(el: HTMLElement | null | undefined) {
@@ -358,6 +356,20 @@ async function llenarLoMinimo() {
 async function agregarEntrega() {
   await click(buttonByText('Agregar entrega'));
 }
+// Lo que va plegado: la fecha («Cambiar»), los km, la nota y los problemas de cada entrega.
+const cambiarFecha = () => click(buttons().find((b) => b.getAttribute('aria-label') === 'Cambiar la fecha'));
+const abrirKm = () => click(buttonByText('Agregar kilómetros'));
+/** Los dos km del tablero (desplegando los km si hace falta). */
+async function aKmDelTablero() {
+  if (buttonByText('Agregar kilómetros')) await abrirKm();
+  await click(buttonByText('Anotar los del tablero'));
+}
+const aKmEnTotal = () => click(buttonByText('Anotar solo el total'));
+const abrirNota = () => click(buttonByText('Agregar nota'));
+/** Despliega «Problemas o novedades» en todas las entregas que lo tengan plegado (así el índice del campo es el de la fila). */
+async function abrirProblemas() {
+  for (const boton of buttons().filter((b) => b.textContent === 'Agregar un problema')) await click(boton);
+}
 /** Abre la confirmación de borrar el viaje y la acepta (con el conteo de gastos que dé `route.contarGastos`). */
 async function eliminarViajeConfirmando() {
   await click(buttonByText('Eliminar viaje'));
@@ -397,25 +409,27 @@ afterEach(async () => {
 describe('formulario de viaje: los textos del kilometraje', () => {
   it('la ayuda habla de los km del tablero «al salir y al llegar» (ya no «odómetro») y, en curso, de anotar solo el de salida', async () => {
     await mount();
+    await aKmDelTablero();
     expect(bodyText()).toContain('Los km del tablero al salir y al llegar. Si el viaje sigue en curso, anota solo el de salida.');
     expect(bodyText()).not.toMatch(/odómetro/i);
   });
 });
 
 describe('formulario de viaje: estructura', () => {
-  it('orden en pantalla: Fecha, Origen, Destino, Kilometraje, Km, Lo que cobraste, Observaciones, Entregas y Guardar', async () => {
+  it('orden en pantalla: Fecha, Origen, Destino, Lo que cobraste, Entregas, Km, Nota y Guardar', async () => {
     await mount();
+    await aKmDelTablero();
+    await abrirNota();
     const orden = [
-      byId('viaje-fecha'),
+      byId('viaje-fecha-linea'),
       byId('viaje-origen'),
       byId('viaje-destino'),
-      byId('viaje-km-modo-0')!.closest('fieldset'),
-      byId('viaje-km-inicial'),
-      byId('viaje-km-final'),
       byId('viaje-ingreso'),
-      byId('viaje-observaciones'),
       byId('viaje-entregas'),
       buttonByText('Agregar entrega'),
+      byId('viaje-km-inicial'),
+      byId('viaje-km-final'),
+      byId('viaje-observaciones'),
       buttonByText('Guardar viaje'),
     ];
     expect(orden.every(Boolean)).toBe(true);
@@ -424,8 +438,10 @@ describe('formulario de viaje: estructura', () => {
     }
   });
 
-  it('la fecha arranca en hoy (hora local) con rango 2000-01-01 .. hoy; origen y destino son obligatorios; ingreso y observaciones, opcionales', async () => {
+  it('la fecha arranca en hoy (hora local) con rango 2000-01-01 .. hoy; origen y destino son obligatorios; ingreso y nota, opcionales', async () => {
     await mount();
+    await cambiarFecha();
+    await abrirNota();
     const fecha = byId<HTMLInputElement>('viaje-fecha')!;
     expect(fecha.value).toBe(todayLocal());
     expect(fecha.min).toBe('2000-01-01');
@@ -440,6 +456,9 @@ describe('formulario de viaje: estructura', () => {
 
   it('teclado numérico (inputMode decimal) en los km y el ingreso', async () => {
     await mount();
+    await abrirKm();
+    expect(byId<HTMLInputElement>('viaje-km-recorridos')!.inputMode).toBe('decimal');
+    await aKmDelTablero();
     for (const id of ['viaje-km-inicial', 'viaje-km-final', 'viaje-ingreso']) {
       expect(byId<HTMLInputElement>(id)!.inputMode, id).toBe('decimal');
     }
@@ -450,12 +469,13 @@ describe('formulario de viaje: estructura', () => {
     await typeById('viaje-ingreso', '0');
     expect(bodyText().replace(/\s/g, ' ')).toContain('Se lee: $ 0');
     expect(byId<HTMLInputElement>('viaje-ingreso')!.getAttribute('aria-invalid')).toBeNull();
+    await aKmDelTablero();
     for (const id of ['viaje-km-inicial', 'viaje-km-final']) {
       await typeById(id, '0');
       expect(byId<HTMLInputElement>(id)!.getAttribute('aria-describedby') ?? '', id).toContain('lectura');
       expect(byId<HTMLInputElement>(id)!.getAttribute('aria-invalid'), id).toBeNull();
     }
-    await click(radio('Recorridos'));
+    await aKmEnTotal();
     await typeById('viaje-km-recorridos', '0');
     expect(byId<HTMLInputElement>('viaje-km-recorridos')!.getAttribute('aria-describedby') ?? '').toContain('lectura');
     expect(byId<HTMLInputElement>('viaje-km-recorridos')!.getAttribute('aria-invalid')).toBeNull();
@@ -470,41 +490,46 @@ describe('formulario de viaje: estructura', () => {
 });
 
 describe('formulario de viaje: modo de kilometraje', () => {
-  it('por defecto "Inicial y final" (km inicial y final, sin recorridos); al elegir "Recorridos" queda un solo campo', async () => {
+  it('por defecto el total (un solo campo, «Km del viaje»); «Anotar los del tablero» pasa a inicial y final, y «Anotar solo el total» vuelve', async () => {
     await mount();
-    expect(radio('Inicial y final').checked).toBe(true);
-    expect(radio('Recorridos').checked).toBe(false);
+    await abrirKm();
+    expect(byId('viaje-km-inicial')).toBeNull();
+    expect(byId('viaje-km-final')).toBeNull();
+    expect(byId('viaje-km-recorridos')).not.toBeNull();
+    expect(labelOf('viaje-km-recorridos')!.textContent).toContain('Km del viaje');
+
+    await aKmDelTablero();
     expect(byId('viaje-km-inicial')).not.toBeNull();
     expect(byId('viaje-km-final')).not.toBeNull();
     expect(byId('viaje-km-recorridos')).toBeNull();
 
-    await click(radio('Recorridos'));
-    expect(radio('Recorridos').checked).toBe(true);
+    await aKmEnTotal();
     expect(byId('viaje-km-inicial')).toBeNull();
     expect(byId('viaje-km-final')).toBeNull();
     expect(byId('viaje-km-recorridos')).not.toBeNull();
-    expect(labelOf('viaje-km-recorridos')!.textContent).toContain('Km recorridos');
   });
 
   it('al volver de modo se conserva lo tipeado en cada uno', async () => {
     await mount();
+    await aKmDelTablero();
     await typeById('viaje-km-inicial', '1200');
     await typeById('viaje-km-final', '1850');
-    await click(radio('Recorridos'));
+    await aKmEnTotal();
     await typeById('viaje-km-recorridos', '650');
-    await click(radio('Inicial y final'));
+    await aKmDelTablero();
     expect(byId<HTMLInputElement>('viaje-km-inicial')!.value).toBe('1200');
     expect(byId<HTMLInputElement>('viaje-km-final')!.value).toBe('1850');
-    await click(radio('Recorridos'));
+    await aKmEnTotal();
     expect(byId<HTMLInputElement>('viaje-km-recorridos')!.value).toBe('650');
   });
 
   it('del modo inactivo se manda null aunque haya texto: Recorridos activo -> inicial y final en null', async () => {
     await mount();
     await llenarLoMinimo();
+    await aKmDelTablero();
     await typeById('viaje-km-inicial', '1200');
     await typeById('viaje-km-final', '1850');
-    await click(radio('Recorridos'));
+    await aKmEnTotal();
     await typeById('viaje-km-recorridos', '650,5');
     await guardar();
     expect(crearCalls()).toHaveLength(1);
@@ -517,9 +542,9 @@ describe('formulario de viaje: modo de kilometraje', () => {
   it('del modo inactivo se manda null: Inicial y final activo -> recorridos en null', async () => {
     await mount();
     await llenarLoMinimo();
-    await click(radio('Recorridos'));
+    await abrirKm();
     await typeById('viaje-km-recorridos', '650');
-    await click(radio('Inicial y final'));
+    await aKmDelTablero();
     await typeById('viaje-km-inicial', '1200');
     await typeById('viaje-km-final', '1850,5');
     await guardar();
@@ -530,6 +555,7 @@ describe('formulario de viaje: modo de kilometraje', () => {
   it('solo el km inicial es válido (viaje en curso): se guarda con el final en null', async () => {
     await mount();
     await llenarLoMinimo();
+    await aKmDelTablero();
     await typeById('viaje-km-inicial', '1200');
     await guardar();
     const args = rpcArgs(crearCalls()[0]!);
@@ -566,6 +592,7 @@ describe('formulario de viaje: validación y foco', () => {
   it('km final SIN inicial: "Escribe también el km de salida, o borra el de llegada." en el inicial, con foco ahí', async () => {
     await mount();
     await llenarLoMinimo();
+    await aKmDelTablero();
     await typeById('viaje-km-final', '1850');
     await guardar();
     expect(bodyText()).toContain('Escribe también el km de salida, o borra el de llegada.');
@@ -577,6 +604,7 @@ describe('formulario de viaje: validación y foco', () => {
   it('km final MENOR que el inicial: error en el final, con foco ahí', async () => {
     await mount();
     await llenarLoMinimo();
+    await aKmDelTablero();
     await typeById('viaje-km-inicial', '1850');
     await typeById('viaje-km-final', '1200');
     await guardar();
@@ -588,16 +616,17 @@ describe('formulario de viaje: validación y foco', () => {
   it('cambiar de modo descarta los errores de km del modo que se oculta', async () => {
     await mount();
     await llenarLoMinimo();
+    await aKmDelTablero();
     await typeById('viaje-km-final', '1850');
     await guardar();
     expect(bodyText()).toContain('Escribe también el km de salida, o borra el de llegada.');
-    await click(radio('Recorridos'));
+    await aKmEnTotal();
     expect(bodyText()).not.toContain('Escribe también el km de salida, o borra el de llegada.');
     // Al volver al modo donde estaba el error, NO reaparece (era del intento anterior): se descartó al cambiar de modo.
-    await click(radio('Inicial y final'));
+    await aKmDelTablero();
     expect(bodyText()).not.toContain('Escribe también el km de salida, o borra el de llegada.');
     expect(byId('viaje-km-inicial')!.getAttribute('aria-invalid')).toBeNull();
-    await click(radio('Recorridos'));
+    await aKmEnTotal();
     await guardar(); // en modo Recorridos vacío es válido: el final tipeado no se envía
     expect(crearCalls()).toHaveLength(1);
     expect(rpcArgs(crearCalls()[0]!).p_km_final).toBeNull();
@@ -617,13 +646,14 @@ describe('formulario de viaje: validación y foco', () => {
     expect(rpcArgs(crearCalls()[0]!).p_ingreso).toBe(0);
   });
 
-  it('observaciones: contador desde 1800 y error por encima de 2000', async () => {
+  it('nota: contador desde 1800 y error por encima de 2000', async () => {
     await mount();
     await llenarLoMinimo();
+    await abrirNota();
     await typeText(byId<HTMLTextAreaElement>('viaje-observaciones'), 'x'.repeat(1900));
     expect(bodyText()).toContain('1900 de 2000 caracteres');
     await typeText(byId<HTMLTextAreaElement>('viaje-observaciones'), 'x'.repeat(2001));
-    expect(bodyText()).toContain('Más de 2000 caracteres: acórtalas.');
+    expect(bodyText()).toContain('Más de 2000 caracteres: acórtala.');
     await guardar();
     expect(document.activeElement?.id).toBe('viaje-observaciones');
     expect(crearCalls()).toHaveLength(0);
@@ -661,6 +691,7 @@ describe('formulario de viaje: validación y foco', () => {
     await llenarLoMinimo();
     await agregarEntrega();
     await selectValue(selectsDeCliente()[0], C_ALMACEN);
+    await abrirProblemas();
     await typeText(textareasDeIncidencias()[0]!, 'x'.repeat(2001));
     await guardar();
     expect(bodyText()).toContain('Los problemas o novedades pueden tener hasta 2000 caracteres.');
@@ -671,6 +702,7 @@ describe('formulario de viaje: validación y foco', () => {
   it('el campo de cada entrega se llama «Problemas o novedades» (antes «Incidencias») y su aviso de largo también', async () => {
     await mount();
     await agregarEntrega();
+    await abrirProblemas();
     const texto = textareasDeIncidencias()[0]!;
     expect(labelOf(texto.id)!.textContent).toContain('Problemas o novedades');
     expect(labelOf(texto.id)!.textContent).toContain('(opcional)');
@@ -701,6 +733,7 @@ describe('formulario de viaje: entregas', () => {
     expect(document.activeElement).toBe(selectsDeCliente()[1]); // la fila nueva se lleva el foco
 
     await selectValue(selectsDeCliente()[1], C_FRIGO);
+    await abrirProblemas();
     await typeText(textareasDeIncidencias()[1]!, 'Faltó mercadería');
     await click(buttonByText('Quitar')); // quita la PRIMERA
 
@@ -722,6 +755,7 @@ describe('formulario de viaje: entregas', () => {
     for (const b of quitar) expect(b.className).toContain('h-12');
     expect(buttonByText('Agregar entrega')!.className).toContain('h-12');
     expect(buttonByText('Nuevo cliente')!.className).toContain('h-12');
+    expect(buttonByText('Agregar un problema')!.className).toContain('min-h-12');
   });
 
   it('el orden de carga se respeta y un mismo cliente puede estar en dos filas', async () => {
@@ -734,6 +768,7 @@ describe('formulario de viaje: entregas', () => {
     await selectValue(a, C_FRIGO);
     await selectValue(b, C_ALMACEN);
     await selectValue(c, C_FRIGO);
+    await abrirProblemas();
     await typeText(textareasDeIncidencias()[0]!, '  Golpe  ');
     await guardar();
     expect(rpcArgs(crearCalls()[0]!).p_entregas).toEqual([
@@ -796,8 +831,10 @@ describe('formulario de viaje: la lista de clientes no carga', () => {
     route.clientes = () => sinRed();
     await mount();
     await llenarLoMinimo();
+    await abrirNota();
     await typeText(byId<HTMLTextAreaElement>('viaje-observaciones'), 'No perder esto');
     await agregarEntrega();
+    await abrirProblemas();
     await typeText(textareasDeIncidencias()[0]!, 'Incidencia tipeada');
 
     expect(bodyText()).toContain('No pudimos cargar los clientes.');
@@ -856,11 +893,14 @@ describe('formulario de viaje: guardar (alta)', () => {
     await mount();
     await typeById('viaje-origen', '  Rosario ');
     await typeById('viaje-destino', ' Córdoba  ');
+    await aKmDelTablero();
     await typeById('viaje-km-inicial', '1200');
     await typeById('viaje-ingreso', '2500,5');
+    await abrirNota();
     await typeText(byId<HTMLTextAreaElement>('viaje-observaciones'), '  Llegó tarde  ');
     await agregarEntrega();
     await selectValue(selectsDeCliente()[0], C_ALMACEN);
+    await abrirProblemas();
     await typeText(textareasDeIncidencias()[0]!, 'Golpe');
     await guardar();
 
@@ -894,6 +934,7 @@ describe('formulario de viaje: guardar (alta)', () => {
   it('un viaje de otro mes vuelve a la lista de ESE mes', async () => {
     await mount();
     await llenarLoMinimo();
+    await cambiarFecha();
     await typeById('viaje-fecha', '2025-03-10');
     await guardar();
     expect(rpcArgs(crearCalls()[0]!).p_fecha).toBe('2025-03-10');
@@ -920,6 +961,7 @@ describe('formulario de viaje: guardar (alta)', () => {
     };
     await mount();
     await llenarLoMinimo();
+    await abrirNota();
     await typeText(byId<HTMLTextAreaElement>('viaje-observaciones'), 'Observación');
     await agregarEntrega();
     await selectValue(selectsDeCliente()[0], C_ALMACEN);
@@ -1310,21 +1352,27 @@ describe('formulario de viaje: + Nuevo cliente', () => {
 // Edición
 // ---------------------------------------------------------------------------
 describe('formulario de viaje: editar', () => {
-  it('carga el viaje con sus entregas (en orden), deduce el modo "Recorridos" y precarga los campos', async () => {
+  it('carga el viaje con sus entregas (en orden), deduce el modo del total de km y precarga los campos (lo que tiene datos se ve abierto)', async () => {
     route.detalle = () => ok(detalleViaje());
     await mount(`/viajes/${VIAJE_ID}/editar`);
 
     expect(document.querySelector('h1')!.textContent).toBe('Editar viaje');
     expect(byId<HTMLInputElement>('viaje-origen')!.value).toBe('Rosario');
     expect(byId<HTMLInputElement>('viaje-destino')!.value).toBe('Córdoba');
-    expect(byId<HTMLInputElement>('viaje-fecha')!.value).toBe('2025-06-15');
-    expect(radio('Recorridos').checked).toBe(true);
+    expect(byId('viaje-fecha-linea')!.textContent).toBe('Fecha: 15 jun 2025');
+    expect(buttonByText('Agregar kilómetros')).toBeUndefined();
+    expect(buttonByText('Agregar nota')).toBeUndefined();
+    expect(byId('viaje-km-inicial')).toBeNull();
     expect(byId<HTMLInputElement>('viaje-km-recorridos')!.value).toMatch(/^640[.,]5$/);
     expect(byId<HTMLInputElement>('viaje-ingreso')!.value).toBe('1500');
     expect(byId<HTMLTextAreaElement>('viaje-observaciones')!.value).toBe('Todo bien');
     expect(titulosDeEntrega()).toEqual(['Entrega 1', 'Entrega 2']);
     expect(selectsDeCliente().map((s) => s.value)).toEqual([C_ALMACEN, C_FRIGO]);
+    expect(textareasDeIncidencias().map((t) => t.value)).toEqual(['Golpe en un pallet']); // la que no tiene texto va plegada
+    await abrirProblemas();
     expect(textareasDeIncidencias().map((t) => t.value)).toEqual(['Golpe en un pallet', '']);
+    await cambiarFecha();
+    expect(byId<HTMLInputElement>('viaje-fecha')!.value).toBe('2025-06-15');
     expect(buttonByText('Eliminar viaje')).toBeTruthy();
   });
 
@@ -1428,6 +1476,7 @@ describe('formulario de viaje: editar', () => {
     await click(buttonByText('Quitar')); // quita la primera (E_1)
     await agregarEntrega();
     await selectValue(selectsDeCliente()[1], C_ALMACEN);
+    await abrirProblemas();
     await typeText(textareasDeIncidencias()[1]!, 'Nueva incidencia');
     await guardar();
 
@@ -1442,7 +1491,7 @@ describe('formulario de viaje: editar', () => {
   it('cambiar de "Recorridos" a "Inicial y final": manda los de inicial/final y recorridos en null (reemplazo completo)', async () => {
     route.detalle = () => ok(detalleViaje());
     await mount(`/viajes/${VIAJE_ID}/editar`);
-    await click(radio('Inicial y final'));
+    await aKmDelTablero();
     await typeById('viaje-km-inicial', '100');
     await typeById('viaje-km-final', '200');
     await guardar();
@@ -2407,6 +2456,7 @@ describe('ids de las filas', () => {
     await mount();
     await agregarEntrega();
     await agregarEntrega();
+    await abrirProblemas();
     const ids = selectsDeCliente().map((s) => s.id);
     expect(new Set(ids).size).toBe(2);
     for (const id of ids) {

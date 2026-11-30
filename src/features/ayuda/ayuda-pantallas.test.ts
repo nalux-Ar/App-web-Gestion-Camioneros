@@ -7,6 +7,8 @@ import { ELEGIR_EL_VIAJE as BOTON_ELEGIR_EL_VIAJE } from '@/features/gastos/suma
 import { BOTON_ENTRADA_SUMAR_GASTOS } from '@/features/gastos/sumar-gastos-textos';
 import { REPORTAR_VISIBLE } from '@/features/reportar/reportar-config';
 import { ETIQUETAS_VISTA, TITULO_EN_QUE_GASTASTE, TITULO_GASTO_POR_CAMION } from '@/features/resumen/resumen-pantalla-textos';
+import { BOTON_AGREGAR_KM, BOTON_AGREGAR_NOTA, BOTON_AGREGAR_PROBLEMA } from '@/features/viajes/viaje-pliegue';
+import { BOTON_CAMBIAR_FECHA } from '@/lib/fecha-plegada';
 import * as pantallas from './ayuda-pantallas';
 import type { AyudaPantalla } from './ayuda-pantallas';
 
@@ -90,6 +92,33 @@ describe('textos de ayuda por pantalla', () => {
 
   it('el texto del botón del recorrido es el de siempre', () => {
     expect(pantallas.TEXTO_VER_RECORRIDO).toBe('Ver el recorrido otra vez');
+  });
+});
+
+describe('la ayuda para anotar un viaje: la pantalla por capas', () => {
+  const ayuda = pantallas.AYUDA_VIAJE_FORM;
+  const texto = ayuda.puntos.join(' ');
+
+  it('tiene su título y como máximo 5 puntos cortos', () => {
+    expect(ayuda.titulo).toBe('Ayuda para anotar un viaje');
+    expect(ayuda.puntos.length).toBeLessThanOrEqual(5);
+    for (const punto of ayuda.puntos) expect(punto.length, punto).toBeLessThanOrEqual(100);
+  });
+
+  it('nombra los botones TAL COMO se leen en la pantalla', () => {
+    for (const boton of [BOTON_CAMBIAR_FECHA, 'Agregar entrega', BOTON_AGREGAR_PROBLEMA, BOTON_AGREGAR_KM, BOTON_AGREGAR_NOTA, 'Lo que cobraste']) {
+      expect(texto, boton).toContain(`«${boton}»`);
+    }
+  });
+
+  it('dice qué hace falta completar, que la fecha ya viene puesta, las dos formas de los km y que los km y la nota son opcionales', () => {
+    expect(ayuda.puntos[0]).toBe('Completa el origen y el destino. La fecha ya viene puesta: toca «Cambiar» si fue otro día.');
+    expect(texto).toContain('el total del viaje o los dos números del tablero');
+    expect(texto).toContain('Los km y la nota son opcionales.');
+  });
+
+  it('sin lo viejo: ni «recorridos» como opción ni «observaciones»', () => {
+    expect(texto).not.toMatch(/recorridos|observaci|dos formas/i);
   });
 });
 

@@ -58,13 +58,13 @@ function fail(v: ViajeValidation) {
 }
 
 describe('emptyViajeValues / newEntregaRow', () => {
-  it('arranca con hoy, modo "Inicial y final", sin entregas y sin texto', () => {
+  it('arranca con hoy, km en modo "recorridos" (el total del viaje), sin entregas y sin texto', () => {
     expect(emptyViajeValues(TODAY)).toEqual({
       fecha: TODAY,
       origen: '',
       destino: '',
       camionId: '', // sin camión elegido (si hay que elegir, se elige: sin preselección)
-      kmModo: 'inicial-final',
+      kmModo: 'recorridos',
       kmInicial: '',
       kmFinal: '',
       kmRecorridos: '',
@@ -126,6 +126,7 @@ describe('validateViajeForm: lo mínimo y el recorte', () => {
     expect(validateViajeForm(base({ observaciones: 'x'.repeat(2000) }), ctx).ok).toBe(true);
     const v = fail(validateViajeForm(base({ observaciones: 'x'.repeat(2001) }), ctx));
     expect(v.errors.campos.observaciones).toBe(OBSERVACIONES_LARGO_MESSAGE);
+    expect(OBSERVACIONES_LARGO_MESSAGE).toBe('La nota puede tener hasta 2000 caracteres.');
     expect(v.focus).toEqual({ tipo: 'campo', field: 'observaciones' });
   });
 });
@@ -329,7 +330,8 @@ describe('entregas', () => {
   });
 });
 
-describe('foco al primer error, en el orden VISUAL', () => {
+// El orden de la VALIDACIÓN. El de la pantalla (que es el que sigue el foco del formulario) se prueba en `viaje-orden-visual.test.ts`.
+describe('foco al primer error, en el orden de la validación', () => {
   it('el orden de los campos es fecha, origen, destino, camión, km, ingreso y observaciones', () => {
     expect(VIAJE_FIELD_ORDER).toEqual([
       'fecha',
@@ -344,11 +346,12 @@ describe('foco al primer error, en el orden VISUAL', () => {
     ]);
   });
 
-  it('con todo mal, el foco va a la fecha; al corregir de a uno, avanza por el orden visual', () => {
+  it('con todo mal, el foco va a la fecha; al corregir de a uno, avanza por el orden de la validación', () => {
     const todoMal = base({
       fecha: '',
       origen: '',
       destino: '',
+      kmModo: 'inicial-final',
       kmInicial: '',
       kmFinal: '500',
       ingreso: '-1',
@@ -412,26 +415,35 @@ describe('editar: deducción del modo de km y valores iniciales', () => {
     ...over,
   });
 
-  it('con km_recorridos (aunque sea 0) -> "Recorridos"; si no -> "Inicial y final"', () => {
-    expect(kmModoDe({ km_recorridos: 640 })).toBe('recorridos');
-    expect(kmModoDe({ km_recorridos: 0 })).toBe('recorridos');
-    expect(kmModoDe({ km_recorridos: '12.5' })).toBe('recorridos'); // PostgREST puede devolver numeric como texto
-    expect(kmModoDe({ km_recorridos: null })).toBe('inicial-final');
+  it('con km inicial o final (aunque sean 0) -> "inicial-final"; si no -> "recorridos"', () => {
+    expect(kmModoDe({ km_inicial: 640, km_final: null })).toBe('inicial-final');
+    expect(kmModoDe({ km_inicial: null, km_final: 640 })).toBe('inicial-final');
+    expect(kmModoDe({ km_inicial: 100, km_final: 640 })).toBe('inicial-final');
+    expect(kmModoDe({ km_inicial: 0, km_final: null })).toBe('inicial-final');
+    expect(kmModoDe({ km_inicial: null, km_final: 0 })).toBe('inicial-final');
+    expect(kmModoDe({ km_inicial: '12.5', km_final: null })).toBe('inicial-final'); // PostgREST puede devolver numeric como texto
+    expect(kmModoDe({ km_inicial: null, km_final: null })).toBe('recorridos');
   });
 
-  it('inicial / final / sin km -> "Inicial y final" con los textos cargados', () => {
+  it('un viaje con recorridos (aunque sean 0) o sin ningún km se edita en "recorridos"', () => {
+    for (const km_recorridos of [640, 0, '12.5', null]) {
+      expect(valuesFromViaje(viaje({ km_recorridos }), () => 'k').kmModo, String(km_recorridos)).toBe('recorridos');
+    }
+  });
+
+  it('inicial / final -> "inicial-final" con los textos cargados', () => {
     const v = valuesFromViaje(viaje({ km_inicial: 1200, km_final: 1850.5 }), () => 'k');
     expect(v.kmModo).toBe('inicial-final');
     expect(parseDecimal(v.kmInicial)).toBe(1200);
     expect(parseDecimal(v.kmFinal)).toBe(1850.5);
     expect(v.kmRecorridos).toBe('');
-    expect(valuesFromViaje(viaje(), () => 'k').kmModo).toBe('inicial-final');
     const enCurso = valuesFromViaje(viaje({ km_inicial: 300 }), () => 'k');
+    expect(enCurso.kmModo).toBe('inicial-final');
     expect(parseDecimal(enCurso.kmInicial)).toBe(300);
     expect(enCurso.kmFinal).toBe('');
   });
 
-  it('con recorridos -> modo "Recorridos" y el campo cargado; inicial y final quedan vacíos', () => {
+  it('con recorridos -> modo "recorridos" y el campo cargado; inicial y final quedan vacíos', () => {
     const v = valuesFromViaje(viaje({ km_recorridos: 640.5 }), () => 'k');
     expect(v.kmModo).toBe('recorridos');
     expect(parseDecimal(v.kmRecorridos)).toBe(640.5);

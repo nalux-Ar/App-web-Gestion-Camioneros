@@ -204,6 +204,7 @@ export function ClienteFormulario({ cliente, clientes, volver }: ClienteFormular
             onChange={(value) => setField('nombre', value)}
             error={errors.nombre}
             autoComplete="off"
+            autoCapitalize="words"
           />
 
           {duplicado ? (
@@ -297,13 +298,15 @@ interface CampoClienteProps {
   type?: 'text' | 'tel' | 'email';
   inputMode?: ComponentProps<'input'>['inputMode'];
   autoComplete: string;
+  /** Solo el nombre: cada palabra arranca con mayúscula en el teclado del celular (lo tipeado no se toca). */
+  autoCapitalize?: 'words';
 }
 
 /**
  * Texto de una línea. Sin `maxLength`: cortar en silencio lo que se pega es peor que avisar (el límite se valida al
  * guardar, con mensaje). En el email y el teléfono no hay mayúscula automática ni corrector.
  */
-function CampoCliente({ id, label, value, onChange, error, optional = false, hint, type = 'text', inputMode, autoComplete }: CampoClienteProps) {
+function CampoCliente({ id, label, value, onChange, error, optional = false, hint, type = 'text', inputMode, autoComplete, autoCapitalize }: CampoClienteProps) {
   const sinCorrector = type !== 'text';
   return (
     <FieldShell id={id} label={label} optional={optional} hint={hint} error={error}>
@@ -315,7 +318,7 @@ function CampoCliente({ id, label, value, onChange, error, optional = false, hin
           value={value}
           onChange={(event) => onChange(event.target.value)}
           autoComplete={autoComplete}
-          autoCapitalize={sinCorrector ? 'none' : undefined}
+          autoCapitalize={sinCorrector ? 'none' : autoCapitalize}
           autoCorrect={sinCorrector ? 'off' : undefined}
           spellCheck={sinCorrector ? false : undefined}
           enterKeyHint="next"

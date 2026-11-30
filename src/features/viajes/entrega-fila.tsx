@@ -2,14 +2,17 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { Pliegue } from '@/components/shared/pliegue';
 import { SelectField } from '@/components/shared/select-field';
 import { TextareaField } from '@/components/shared/textarea-field';
 import type { ClienteOpcion } from '@/features/clientes/cliente-nombre';
 import { NuevoClienteInline } from '@/features/clientes/nuevo-cliente-inline';
 import { charLength } from '@/lib/text';
+import { usePliegue } from '@/lib/use-pliegue';
 import { MAX_INCIDENCIAS, TEXTO_COUNTER_FROM } from './constants';
-import { entregaDomId } from './viaje-dom-ids';
+import { entregaDomId, entregaPliegueDomId } from './viaje-dom-ids';
 import type { EntregaErrors, EntregaFormRow } from './viaje-form';
+import { BOTON_AGREGAR_PROBLEMA, hayTexto, nombreDeAgregarProblema } from './viaje-pliegue';
 
 export type CargaClientes = 'cargando' | 'error' | 'listo';
 
@@ -30,8 +33,9 @@ interface EntregaFilaProps {
 const CLIENTES_VACIO_HINT = 'Todavía no tienes clientes: crea el primero con «Nuevo cliente» o desde la sección Clientes.';
 
 /**
- * Una fila de la sección "Entregas": cliente (obligatorio), incidencias (opcional), "Quitar" y el
- * "+ Nuevo cliente" al vuelo. Va en un `memo`: con muchas filas y muchos clientes, tipear en una fila no
+ * Una fila de la sección "Entregas": cliente (obligatorio), "Quitar", el "+ Nuevo cliente" al vuelo y
+ * «Problemas o novedades» (las incidencias, opcional), plegado detrás de «Agregar un problema» salvo que la
+ * entrega ya tenga texto o un error ahí. Va en un `memo`: con muchas filas y muchos clientes, tipear en una fila no
  * tiene por qué repintar todas las demás (las props de una fila que no cambió mantienen su identidad).
  */
 export const EntregaFila = memo(function EntregaFila({
@@ -45,19 +49,26 @@ export const EntregaFila = memo(function EntregaFila({
   onClienteCreado,
 }: EntregaFilaProps) {
   const [abierto, setAbierto] = useState(false);
-  // A dónde vuelve el foco cuando se cierra el mini formulario (el elemento que tenía el foco se desmonta).
-  const [foco, setFoco] = useState<{ destino: 'select' | 'boton'; n: number } | null>(null);
+  // A dónde va el foco cuando se cierra el mini formulario o se despliega el problema (el elemento que lo tenía se desmonta).
+  const [foco, setFoco] = useState<{ destino: 'select' | 'boton' | 'problema'; n: number } | null>(null);
   const botonRef = useRef<HTMLButtonElement>(null);
+  const problema = usePliegue(hayTexto(fila.incidencias) || errors?.incidencias !== undefined);
 
   const numero = index + 1;
   const tituloId = `entrega-${fila.key}-titulo`;
   const selectId = entregaDomId(fila.key, 'clienteId');
+  const problemaId = entregaDomId(fila.key, 'incidencias');
 
   useEffect(() => {
     if (!foco) return;
     if (foco.destino === 'select') document.getElementById(selectId)?.focus();
-    else botonRef.current?.focus();
-  }, [foco, selectId]);
+    else if (foco.destino === 'boton') botonRef.current?.focus();
+    else {
+      const campo = document.getElementById(problemaId);
+      campo?.focus({ preventScroll: true });
+      campo?.scrollIntoView({ block: 'center' }); // centrado: no queda bajo el header fijo
+    }
+  }, [foco, selectId, problemaId]);
 
   const opciones = useMemo(() => (clientes ?? []).map((cliente) => ({ value: cliente.id, label: cliente.nombre })), [clientes]);
 
@@ -80,6 +91,11 @@ export const EntregaFila = memo(function EntregaFila({
   function cancelar() {
     setAbierto(false);
     setFoco((previo) => ({ destino: 'boton', n: (previo?.n ?? 0) + 1 }));
+  }
+
+  function abrirProblema() {
+    problema.abrir();
+    setFoco((previo) => ({ destino: 'problema', n: (previo?.n ?? 0) + 1 }));
   }
 
   return (
@@ -133,22 +149,30 @@ export const EntregaFila = memo(function EntregaFila({
           </Button>
         )}
 
-        <TextareaField
-          id={entregaDomId(fila.key, 'incidencias')}
-          label="Problemas o novedades"
-          optional
-          rows={2}
-          value={fila.incidencias}
-          onChange={(incidencias) => onChange(fila.key, { incidencias })}
-          hint={
-            incidenciasLength > MAX_INCIDENCIAS
-              ? `Más de ${MAX_INCIDENCIAS} caracteres: acórtalo.`
-              : incidenciasLength >= TEXTO_COUNTER_FROM
-                ? `${incidenciasLength} de ${MAX_INCIDENCIAS} caracteres`
-                : undefined
-          }
-          error={errors?.incidencias}
-        />
+        <Pliegue
+          id={entregaPliegueDomId(fila.key)}
+          abierto={problema.visible}
+          texto={BOTON_AGREGAR_PROBLEMA}
+          nombreAccesible={nombreDeAgregarProblema(numero)}
+          onAbrir={abrirProblema}
+        >
+          <TextareaField
+            id={problemaId}
+            label="Problemas o novedades"
+            optional
+            rows={2}
+            value={fila.incidencias}
+            onChange={(incidencias) => onChange(fila.key, { incidencias })}
+            hint={
+              incidenciasLength > MAX_INCIDENCIAS
+                ? `Más de ${MAX_INCIDENCIAS} caracteres: acórtalo.`
+                : incidenciasLength >= TEXTO_COUNTER_FROM
+                  ? `${incidenciasLength} de ${MAX_INCIDENCIAS} caracteres`
+                  : undefined
+            }
+            error={errors?.incidencias}
+          />
+        </Pliegue>
       </div>
     </li>
   );

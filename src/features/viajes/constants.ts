@@ -7,7 +7,7 @@ export const LIST_LIMIT = 500;
 /** Largo máximo de origen y destino: mismo valor que `viajes_origen_chk` / `viajes_destino_chk`. */
 export const MAX_TEXTO = 200;
 
-/** Largo máximo de las observaciones: mismo valor que `viajes_observaciones_chk`. */
+/** Largo máximo de las observaciones (la «Nota» en pantalla): mismo valor que `viajes_observaciones_chk`. */
 export const MAX_OBSERVACIONES = 2000;
 
 /** Largo máximo de las incidencias de una entrega: mismo valor que `entregas_incidencias_chk`. */
@@ -16,7 +16,7 @@ export const MAX_INCIDENCIAS = 2000;
 /** Entregas por viaje: el máximo que aceptan las funciones de la base (`c_max_entregas`, migración 007). */
 export const MAX_ENTREGAS = 100;
 
-/** Desde cuántos caracteres se muestra el contador de observaciones / incidencias. */
+/** Desde cuántos caracteres se muestra el contador de la nota / de los problemas de una entrega. */
 export const TEXTO_COUNTER_FROM = 1800;
 
 /** Mensajes propios de los errores de la base al GUARDAR un viaje (constante de módulo: la usa `useSubmitFeedback`).

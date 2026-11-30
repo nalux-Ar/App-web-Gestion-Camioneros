@@ -130,6 +130,7 @@ export function NuevoClienteInline({ idPrefix, clientes, onSeleccionar, onCancel
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           autoComplete="off"
+          autoCapitalize="words"
           enterKeyHint="done"
           readOnly={pending}
           aria-required="true"

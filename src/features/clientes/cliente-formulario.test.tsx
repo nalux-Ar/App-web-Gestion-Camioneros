@@ -293,6 +293,16 @@ describe('alta de cliente: estructura', () => {
     }
   });
 
+  it('el teclado del celular pone mayúscula inicial SOLO en el nombre (lo tipeado no se cambia)', async () => {
+    await mount();
+    expect(campo('nombre').getAttribute('autocapitalize')).toBe('words');
+    expect(campo('telefono').getAttribute('autocapitalize')).toBe('none');
+    expect(campo('email').getAttribute('autocapitalize')).toBe('none');
+    expect(campo('direccion').hasAttribute('autocapitalize')).toBe(false);
+    await tipear(campo('nombre'), 'cliente en minúscula');
+    expect(campo('nombre').value).toBe('cliente en minúscula');
+  });
+
   it('al abrirse pide SOLO la lista de clientes (para el aviso de duplicado) y no manda nada', async () => {
     await mount();
     expect(callsTo('clientes')).toHaveLength(1);

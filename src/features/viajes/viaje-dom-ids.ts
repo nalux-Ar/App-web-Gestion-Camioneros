@@ -20,6 +20,13 @@ export const CAMPO_DOM_IDS: Record<ViajeFormField, string> = {
   observaciones: 'viaje-observaciones',
 };
 
+/** Las regiones plegadas de los km y de la nota: SIEMPRE están en la página (ocultas mientras están plegadas). */
+export const PLIEGUE_KM_DOM_ID = 'viaje-km-pliegue';
+export const PLIEGUE_NOTA_DOM_ID = 'viaje-nota-pliegue';
+
+/** La ayuda de los dos km del tablero (describe al grupo de los dos campos). */
+export const KM_TABLERO_AYUDA_DOM_ID = 'viaje-km-tablero-ayuda';
+
 /** Encabezado de la sección de entregas (foco para los errores de la sección completa). */
 export const ENTREGAS_DOM_ID = 'viaje-entregas';
 
@@ -36,7 +43,12 @@ export function entregaDomId(key: string, field: EntregaField): string {
   return `entrega-${key}-${ENTREGA_SUFIJOS[field]}`;
 }
 
-/** Foco pedido desde el formulario: un error de validación, o el botón de agregar tras quitar una entrega. */
+/** La región plegada de «Problemas o novedades» de una fila (anclada a su `key`, como sus controles). */
+export function entregaPliegueDomId(key: string): string {
+  return `entrega-${key}-problema`;
+}
+
+/** Foco pedido desde el formulario: un error de validación, un pliegue que se abre, o el botón de agregar tras quitar una entrega. */
 export type FocusRequest = ViajeFocusTarget | { tipo: 'agregar' };
 
 export function domIdOf(target: FocusRequest): string {

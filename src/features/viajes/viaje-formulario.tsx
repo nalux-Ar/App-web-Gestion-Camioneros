@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 
-import { ChoiceGroup } from '@/components/shared/choice-group';
-import { DateField } from '@/components/shared/date-field';
+import { FechaPlegada } from '@/components/shared/fecha-plegada';
 import { NumberField } from '@/components/shared/number-field';
+import { Pliegue } from '@/components/shared/pliegue';
 import { SubmitBar } from '@/components/shared/submit-bar';
 import { TextareaField } from '@/components/shared/textarea-field';
 import { Input } from '@/components/ui/input';
@@ -26,6 +26,8 @@ import { useTenantId } from '@/features/member/use-tenant-id';
 import { mapDataError, RecordNotFoundError } from '@/lib/data-errors';
 import { MIN_FECHA, todayLocal } from '@/lib/dates';
 import { charLength } from '@/lib/text';
+import { useFechaPlegada } from '@/lib/use-fecha-plegada';
+import { usePliegue } from '@/lib/use-pliegue';
 import { useSubmitFeedback } from '@/lib/use-submit-feedback';
 import { generateClientRef } from './client-ref';
 import {
@@ -37,12 +39,22 @@ import {
 import { EliminarViaje } from './eliminar-viaje';
 import { textosCambioDeCamion, type EstadoGastosAMover } from './viaje-camion';
 import type { CargaClientes } from './entrega-fila';
-import { CAMPO_DOM_IDS, domIdOf, type FocusRequest } from './viaje-dom-ids';
+import { CAMPO_DOM_IDS, PLIEGUE_KM_DOM_ID, PLIEGUE_NOTA_DOM_ID, domIdOf, type FocusRequest } from './viaje-dom-ids';
 import { ViajeEntregas } from './viaje-entregas';
+import { ViajeKm } from './viaje-km';
 import { rutaDelViaje, type DetalleAviso } from './viaje-navegacion';
+import { primerErrorEnPantalla } from './viaje-orden-visual';
+import {
+  BOTON_AGREGAR_KM,
+  BOTON_AGREGAR_NOTA,
+  ETIQUETA_NOTA,
+  hayDatosDeKm,
+  hayErrorDeKm,
+  hayTexto,
+  primerCampoDeKm,
+} from './viaje-pliegue';
 import {
   CLIENTES_SIN_CARGAR_MESSAGE,
-  KM_MODO_OPTIONS,
   SIN_ERRORES,
   emptyViajeValues,
   newEntregaRow,
@@ -78,6 +90,13 @@ interface ViajeFormularioProps {
 /**
  * Formulario de viaje (alta y edición, el mismo componente).
  *
+ * Orden en pantalla, de lo que casi siempre se completa a lo que casi nunca: fecha, origen, destino, camión, «Lo que
+ * cobraste», entregas y, plegados detrás de un botón, los kilómetros («Agregar kilómetros») y la nota («Agregar nota»).
+ * La fecha va plegada («Fecha: hoy» con «Cambiar», ver `useFechaPlegada`). Cada pliegue se ve abierto desde el principio si
+ * ya tiene algo adentro, y ante un error de un campo suyo se abre en el mismo render; lo abierto queda abierto (ver
+ * `usePliegue`). Los km se anotan de una de dos formas (el total o los del tablero): ver `ViajeKm`. El foco al primer
+ * error sigue ese orden visual (`primerErrorEnPantalla`), no el de la validación.
+ *
  * Resiliencia (patrón de src/lib/use-submit-feedback.ts):
  *  - El estado de los campos vive acá, en memoria, y NO se limpia si el guardado falla.
  *  - "Reintentar" reenvía el formulario con los mismos valores. En el ALTA es idempotente: un `client_ref`
@@ -108,6 +127,11 @@ export function ViajeFormulario({ viaje, volver, desdeDetalle = false, desdeClie
   const [errors, setErrors] = useState<ViajeFormErrors>(SIN_ERRORES);
   // `domId`: el id del DOM ya resuelto cuando depende de lo que se ve (el control del camión cambia según la decisión).
   const [focusRequest, setFocusRequest] = useState<{ target: FocusRequest; n: number; domId?: string } | null>(null);
+
+  // Los pliegues (ver el comentario de arriba): se abren con su botón, con algo adentro o ante un error, y quedan abiertos.
+  const fechaPlegada = useFechaPlegada(values.fecha, errors.campos.fecha);
+  const km = usePliegue(hayDatosDeKm(values) || hayErrorDeKm(errors.campos));
+  const nota = usePliegue(hayTexto(values.observaciones) || errors.campos.observaciones !== undefined);
 
   // Clave de idempotencia del ALTA: una vez al abrir, igual en cada reintento, nueva tras guardar.
   const [clientRef, setClientRef] = useState(() => (editando ? '' : generateClientRef()));
@@ -206,13 +230,31 @@ export function ViajeFormulario({ viaje, volver, desdeDetalle = false, desdeClie
     );
   }
 
-  function handleKmModoChange(modo: string) {
-    setValues((previous) => ({ ...previous, kmModo: modo as KmModo }));
+  /** «Cambiar» y los botones de los pliegues: se despliega y el foco pasa al primer campo (el efecto del foco corre cuando ya existe). */
+  function abrirFecha() {
+    fechaPlegada.abrir();
+    pedirFoco({ tipo: 'campo', field: 'fecha' });
+  }
+
+  function abrirKm() {
+    km.abrir();
+    pedirFoco({ tipo: 'campo', field: primerCampoDeKm(values.kmModo) });
+  }
+
+  function abrirNota() {
+    nota.abrir();
+    pedirFoco({ tipo: 'campo', field: 'observaciones' });
+  }
+
+  /** «Anotar los del tablero» / «Anotar solo el total»: cambia la forma de anotar los km y el foco pasa a su primer campo. */
+  function cambiarModoDeKm(modo: KmModo) {
+    setValues((previous) => ({ ...previous, kmModo: modo }));
     // Los errores de km eran del modo que se acaba de ocultar (se conservan los textos, pero no se envían ni se validan).
     setErrors((previous) => ({
       ...previous,
       campos: { ...previous.campos, kmInicial: undefined, kmFinal: undefined, kmRecorridos: undefined },
     }));
+    pedirFoco({ tipo: 'campo', field: primerCampoDeKm(modo) });
   }
 
   const setEntrega = useCallback(
@@ -264,7 +306,8 @@ export function ViajeFormulario({ viaje, volver, desdeDetalle = false, desdeClie
     const validation = validateViajeForm(values, { today: todayLocal(), clientes, camion: resolucionCamion });
     if (!validation.ok) {
       setErrors(validation.errors);
-      pedirFoco(validation.focus);
+      // El foco va al primer error DE ARRIBA HACIA ABAJO en la pantalla (el `focus` de la validación sigue otro orden).
+      pedirFoco(primerErrorEnPantalla(validation.errors, values.entregas) ?? validation.focus);
       return;
     }
     setErrors(SIN_ERRORES);
@@ -312,13 +355,14 @@ export function ViajeFormulario({ viaje, volver, desdeDetalle = false, desdeClie
   return (
     <div className="space-y-8">
       <form onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-6">
-        <DateField
+        <FechaPlegada
           id={CAMPO_DOM_IDS.fecha}
-          label="Fecha"
           min={MIN_FECHA}
-          max={today}
+          today={today}
           value={values.fecha}
           onChange={(value) => setField('fecha', value)}
+          abierta={fechaPlegada.visible}
+          onAbrir={abrirFecha}
           error={errors.campos.fecha}
         />
 
@@ -357,59 +401,6 @@ export function ViajeFormulario({ viaje, volver, desdeDetalle = false, desdeClie
           onCamionListo={() => {}}
         />
 
-        <div className="space-y-5">
-          <ChoiceGroup
-            id="viaje-km-modo"
-            legend="Kilometraje"
-            value={values.kmModo}
-            onChange={handleKmModoChange}
-            options={KM_MODO_OPTIONS}
-            hint={
-              values.kmModo === 'recorridos'
-                ? 'Los km que hiciste en el viaje, en total.'
-                : 'Los km del tablero al salir y al llegar. Si el viaje sigue en curso, anota solo el de salida.'
-            }
-          />
-          {values.kmModo === 'inicial-final' ? (
-            <div className="grid gap-5 sm:grid-cols-2">
-              <NumberField
-                id={CAMPO_DOM_IDS.kmInicial}
-                label="Km inicial"
-                kind="km"
-                allowZero
-                optional
-                unit="km"
-                value={values.kmInicial}
-                onChange={(value) => setField('kmInicial', value)}
-                error={errors.campos.kmInicial}
-              />
-              <NumberField
-                id={CAMPO_DOM_IDS.kmFinal}
-                label="Km final"
-                kind="km"
-                allowZero
-                optional
-                unit="km"
-                value={values.kmFinal}
-                onChange={(value) => setField('kmFinal', value)}
-                error={errors.campos.kmFinal}
-              />
-            </div>
-          ) : (
-            <NumberField
-              id={CAMPO_DOM_IDS.kmRecorridos}
-              label="Km recorridos"
-              kind="km"
-              allowZero
-              optional
-              unit="km"
-              value={values.kmRecorridos}
-              onChange={(value) => setField('kmRecorridos', value)}
-              error={errors.campos.kmRecorridos}
-            />
-          )}
-        </div>
-
         <NumberField
           id={CAMPO_DOM_IDS.ingreso}
           label="Lo que cobraste"
@@ -419,22 +410,6 @@ export function ViajeFormulario({ viaje, volver, desdeDetalle = false, desdeClie
           value={values.ingreso}
           onChange={(value) => setField('ingreso', value)}
           error={errors.campos.ingreso}
-        />
-
-        <TextareaField
-          id={CAMPO_DOM_IDS.observaciones}
-          label="Observaciones"
-          optional
-          value={values.observaciones}
-          onChange={(value) => setField('observaciones', value)}
-          hint={
-            observacionesLength > MAX_OBSERVACIONES
-              ? `Más de ${MAX_OBSERVACIONES} caracteres: acórtalas.`
-              : observacionesLength >= TEXTO_COUNTER_FROM
-                ? `${observacionesLength} de ${MAX_OBSERVACIONES} caracteres`
-                : undefined
-          }
-          error={errors.campos.observaciones}
         />
 
         <ViajeEntregas
@@ -458,6 +433,30 @@ export function ViajeFormulario({ viaje, volver, desdeDetalle = false, desdeClie
           onChange={setEntrega}
           onClienteCreado={registrarCliente}
         />
+
+        {/* Lo que casi nunca se completa, al final y separado de las entregas (es del viaje, no de una entrega). */}
+        <div className="space-y-5 border-t border-border pt-5">
+          <Pliegue id={PLIEGUE_KM_DOM_ID} abierto={km.visible} texto={BOTON_AGREGAR_KM} onAbrir={abrirKm}>
+            <ViajeKm values={values} errors={errors.campos} onChange={setField} onCambiarModo={cambiarModoDeKm} />
+          </Pliegue>
+          <Pliegue id={PLIEGUE_NOTA_DOM_ID} abierto={nota.visible} texto={BOTON_AGREGAR_NOTA} onAbrir={abrirNota}>
+            <TextareaField
+              id={CAMPO_DOM_IDS.observaciones}
+              label={ETIQUETA_NOTA}
+              optional
+              value={values.observaciones}
+              onChange={(value) => setField('observaciones', value)}
+              hint={
+                observacionesLength > MAX_OBSERVACIONES
+                  ? `Más de ${MAX_OBSERVACIONES} caracteres: acórtala.`
+                  : observacionesLength >= TEXTO_COUNTER_FROM
+                    ? `${observacionesLength} de ${MAX_OBSERVACIONES} caracteres`
+                    : undefined
+              }
+              error={errors.campos.observaciones}
+            />
+          </Pliegue>
+        </div>
 
         {/* Si el camión cambia y el viaje tiene gastos con otro camión, la base los mueve: queda dicho antes de guardar. */}
         <p aria-live="polite" className={textosGuardar.aviso ? 'text-base font-medium' : 'sr-only'}>
@@ -513,6 +512,8 @@ function TextoViaje({ id, label, value, onChange, error }: TextoViajeProps) {
           value={value}
           onChange={(event) => onChange(event.target.value)}
           autoComplete="off"
+          // Son nombres de lugares: el teclado del celular arranca cada palabra con mayúscula. Lo tipeado no se toca.
+          autoCapitalize="words"
           enterKeyHint="next"
         />
       )}

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { formatDateShort, formatDateWithYear } from '@/lib/dates';
-import { BOTON_CAMBIAR_FECHA, NOMBRE_CAMBIAR_FECHA, ROTULO_FECHA, textoDeLaFecha } from './gasto-fecha-textos';
+import { BOTON_CAMBIAR_FECHA, NOMBRE_CAMBIAR_FECHA, ROTULO_FECHA, textoDeLaFecha } from '@/lib/fecha-plegada';
 
-// La fila plegada de la fecha de «Nuevo gasto»: «Fecha: hoy» y «Cambiar».
+// La fila plegada de la fecha (de «Nuevo gasto» y de «Nuevo viaje»): «Fecha: hoy» y «Cambiar».
 
 const HOY = '2026-11-25';
 
