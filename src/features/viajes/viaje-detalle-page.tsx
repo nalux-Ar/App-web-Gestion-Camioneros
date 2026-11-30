@@ -110,11 +110,15 @@ export function ViajeDetallePage() {
       { replace: true, state: { volver: volverActual, ...estadoDesdeCliente(clienteActual) } },
     );
   }, [navigate, location.pathname, location.search, estadoNavegacion]);
+  // El plazo para cerrarse solo corre recién con el viaje A LA VISTA. Cargando, sin señal, con error o sin encontrarlo, el
+  // aviso queda hasta cerrarlo con la X: tras anotar un viaje, ver solo «No hay señal» haría pensar que no se guardó (y
+  // anotarlo otra vez). Se mira solo SI HAY viaje: un refresco, salga bien o mal, no reinicia ni frena el plazo.
+  const viajeALaVista = Boolean(viajeQuery.data);
   useEffect(() => {
-    if (!aviso) return;
+    if (!aviso || !viajeALaVista) return;
     const timeoutId = window.setTimeout(cerrarAviso, AVISO_AUTOCIERRE_MS);
     return () => window.clearTimeout(timeoutId);
-  }, [aviso, cerrarAviso]);
+  }, [aviso, viajeALaVista, cerrarAviso]);
 
   const viaje = viajeQuery.data ?? null;
 

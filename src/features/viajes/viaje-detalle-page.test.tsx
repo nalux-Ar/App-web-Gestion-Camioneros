@@ -1,7 +1,7 @@
 import { act, useMemo, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation, type InitialEntry } from 'react-router';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mock de supabase: registra cada pedido y responde segun la tabla. Todo lo demas es codigo REAL del proyecto.
@@ -43,6 +43,7 @@ import { gastosKeys } from '@/features/gastos/gastos-keys';
 import { viajesKeys } from '@/features/viajes/viajes-keys';
 import { COMBUSTIBLE_CATEGORIA_ID, GASTOS_VARIOS_CATEGORIA_ID } from '@/features/gastos/constants';
 import type { Categoria } from '@/features/gastos/categorias';
+import { AVISO_AUTOCIERRE_MS } from '@/lib/avisos';
 import { formatNumber } from '@/lib/numbers';
 import { queryClient } from '@/lib/query-client';
 
@@ -196,7 +197,9 @@ let errorSpy: ReturnType<typeof vi.spyOn>;
 async function settle(times = 4) {
   for (let i = 0; i < times; i++) {
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
+      // Con el reloj de mentira (las pruebas del autocierre) un `setTimeout` real no existe: se corre lo pendiente SIN que pase tiempo.
+      if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+      else await new Promise((r) => setTimeout(r, 0));
     });
   }
 }
@@ -1257,6 +1260,169 @@ describe('detalle de un viaje: aviso al volver de guardar o borrar', () => {
     });
     await settle(3);
     expect(bodyText()).not.toContain('Viaje guardado.');
+  });
+});
+
+describe('detalle de un viaje: el aviso se cierra solo recién con el viaje a la vista', () => {
+  const MENSAJE = 'Viaje guardado.';
+  const CLIENTE = { desdeCliente: C_1, volverCliente: '?q=alma' };
+  /** Lo que tiene que quedar en el estado al cerrarse el aviso: el mes de la lista y el cliente. */
+  const SIN_AVISO = { volver: '?mes=2025-06', ...CLIENTE };
+  const abrir = (state: Record<string, unknown> = { aviso: 'viaje-guardado' }) =>
+    mount({ pathname: `/viajes/${VIAJE_ID}`, state: { ...SIN_AVISO, ...state } });
+  /** Hace pasar el tiempo (de mentira) y deja asentar lo que haya disparado. */
+  const pasar = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    await settle(3);
+  };
+  const hayAviso = () => document.querySelector('button[aria-label="Cerrar aviso"]') !== null;
+  const estado = () => stateOf(byId('estado')!);
+  /** El plazo entero desde AHORA: un milisegundo antes sigue a la vista; al cumplirse, se cierra y conserva el mes y el cliente. */
+  const expectSeCierraAlCumplirse = async (yaPasaron = 0) => {
+    await pasar(AVISO_AUTOCIERRE_MS - yaPasaron - 1);
+    expect(hayAviso()).toBe(true);
+    await pasar(1);
+    expect(hayAviso()).toBe(false);
+    expect(bodyText()).not.toContain(MENSAJE);
+    expect(estado()).toEqual(SIN_AVISO);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    onlineManager.setOnline(true);
+  });
+
+  it('con el viaje desde el principio se cierra solo al cumplirse el plazo, conservando el mes y el cliente', async () => {
+    await abrir();
+    expect(bodyText()).toContain(MENSAJE);
+    expect(section('Datos del viaje')).toBeTruthy();
+    await expectSeCierraAlCumplirse();
+    expect(linkTo(`/clientes/${C_1}`)).toHaveLength(1); // el enlace sigue volviendo al cliente
+  });
+
+  it('sin señal: el aviso sigue junto al error aunque pase de sobra el plazo, y se cierra con la X', async () => {
+    route.viaje = () => sinRed();
+    await abrir();
+    await pasar(AVISO_AUTOCIERRE_MS * 3);
+    expect(bodyText()).toContain(MENSAJE);
+    expect(bodyText()).toContain('No hay señal');
+    expect(estado()).toEqual({ ...SIN_AVISO, aviso: 'viaje-guardado' });
+    await click(document.querySelector<HTMLButtonElement>('button[aria-label="Cerrar aviso"]'));
+    expect(hayAviso()).toBe(false);
+    expect(estado()).toEqual(SIN_AVISO);
+  });
+
+  it('tras «Reintentar», el plazo cuenta desde que el viaje aparece (no desde que se abrió la pantalla)', async () => {
+    route.viaje = () => sinRed();
+    await abrir();
+    await pasar(AVISO_AUTOCIERRE_MS * 2);
+    route.viaje = () => ok(vista());
+    await click(buttonByText('Reintentar'));
+    expect(section('Datos del viaje')).toBeTruthy();
+    expect(bodyText()).toContain(MENSAJE);
+    await expectSeCierraAlCumplirse();
+  });
+
+  it('cargando: el aviso sigue; cuando el viaje llega, recién ahí cuenta el plazo', async () => {
+    let llegar: (r: Resp) => void = () => {};
+    route.viaje = () =>
+      new Promise<Resp>((resolve) => {
+        llegar = resolve;
+      });
+    await abrir();
+    await pasar(AVISO_AUTOCIERRE_MS * 3);
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(bodyText()).toContain(MENSAJE);
+    await act(async () => {
+      llegar(ok(vista()));
+    });
+    await settle(4);
+    expect(section('Datos del viaje')).toBeTruthy();
+    await expectSeCierraAlCumplirse();
+  });
+
+  it('en pausa por falta de señal: el aviso sigue; al volver la señal y llegar el viaje, cuenta el plazo', async () => {
+    const responder = h.state.responder!;
+    // La señal se corta apenas se pidió el miembro: las consultas del detalle quedan en pausa.
+    h.state.responder = (call: Call) => {
+      if (call.table === 'miembros') onlineManager.setOnline(false);
+      return responder(call);
+    };
+    await abrir();
+    await pasar(AVISO_AUTOCIERRE_MS * 3);
+    expect(callsTo('viajes')).toHaveLength(0);
+    expect(bodyText()).toContain(MENSAJE);
+    await act(async () => {
+      onlineManager.setOnline(true);
+    });
+    await settle(6);
+    expect(section('Datos del viaje')).toBeTruthy();
+    await expectSeCierraAlCumplirse();
+  });
+
+  it('viaje no encontrado: el aviso queda hasta cerrarlo', async () => {
+    route.viaje = () => ok(null);
+    await abrir();
+    await pasar(AVISO_AUTOCIERRE_MS * 3);
+    expect(bodyText()).toContain('Viaje no encontrado');
+    expect(bodyText()).toContain(MENSAJE);
+  });
+
+  it.each([
+    ['sale bien', () => ok(vista({ origen: 'Puerto Sur' }))],
+    ['falla', () => sinRed()],
+  ])('con el viaje a la vista, un refresco que tarda y %s no reinicia ni frena el plazo', async (_nombre, respuesta) => {
+    let cargas = 0;
+    let responder: () => void = () => {};
+    route.viaje = () => {
+      cargas += 1;
+      if (cargas === 1) return ok(vista());
+      // El segundo pedido TARDA: así la pantalla llega a dibujarse con el refresco en curso.
+      return new Promise((resolve) => {
+        responder = () => resolve(respuesta());
+      });
+    };
+    await abrir();
+    await pasar(6_000);
+    let refresco: Promise<void> = Promise.resolve();
+    await act(async () => {
+      refresco = queryClient.refetchQueries({ queryKey: viajesKeys.vistas('tenant-a') });
+    });
+    await pasar(2_000);
+    expect(cargas).toBe(2);
+    expect(queryClient.isFetching({ queryKey: viajesKeys.vistas('tenant-a') })).toBe(1);
+    await act(async () => {
+      responder();
+      await refresco;
+    });
+    await settle(4);
+    expect(bodyText()).toContain(MENSAJE);
+    await expectSeCierraAlCumplirse(8_000);
+  });
+
+  it.each([
+    ['gasto-guardado', 'Gasto guardado.'],
+    ['gasto-eliminado', 'Gasto eliminado.'],
+    ['devolucion-guardada', 'Devolución guardada.'],
+    ['devolucion-eliminada', 'Devolución eliminada.'],
+    ['gastos-guardados', 'Guardaste 3 gastos.'],
+  ])('vale igual para el aviso «%s»: sin el viaje queda; con el viaje, se cierra al cumplirse el plazo', async (aviso, mensaje) => {
+    route.viaje = () => sinRed();
+    await abrir({ aviso, cantidad: 3 });
+    await pasar(AVISO_AUTOCIERRE_MS * 2);
+    expect(bodyText()).toContain(mensaje);
+    route.viaje = () => ok(vista());
+    await click(buttonByText('Reintentar'));
+    await pasar(AVISO_AUTOCIERRE_MS - 1);
+    expect(bodyText()).toContain(mensaje);
+    await pasar(1);
+    expect(bodyText()).not.toContain(mensaje);
+    expect(estado()).toEqual(SIN_AVISO);
   });
 });
 

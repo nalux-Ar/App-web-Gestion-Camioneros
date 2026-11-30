@@ -110,6 +110,8 @@ const route: {
   crear: Handler;
   actualizar: Handler;
   detalle: Handler;
+  /** Los viajes recientes (la consulta con `limit`): los pide el formulario de un viaje NUEVO. */
+  recientes: Handler;
   borrar: Handler;
   /** `select('id', { count: 'exact', head: true })` sobre gastos: cuántos gastos tiene el viaje. */
   contarGastos: Handler;
@@ -129,6 +131,7 @@ const route: {
   crear: () => ok([{ viaje_id: NUEVO_VIAJE_ID, creado: true }]),
   actualizar: () => ok(null),
   detalle: () => ok(null),
+  recientes: () => ok([]),
   borrar: () => ok([{ id: VIAJE_ID }]),
   contarGastos: () => conteo(0),
   contarDevoluciones: () => conteo(0),
@@ -151,6 +154,7 @@ function resetRoutes() {
   route.crear = () => ok([{ viaje_id: NUEVO_VIAJE_ID, creado: true }]);
   route.actualizar = () => ok(null);
   route.detalle = () => ok(null);
+  route.recientes = () => ok([]);
   route.borrar = () => ok([{ id: VIAJE_ID }]);
   route.contarGastos = () => conteo(0);
   route.contarDevoluciones = () => conteo(0);
@@ -169,6 +173,7 @@ function installResponder() {
     }
     if (call.target === 'rpc:crear_viaje_con_entregas') return route.crear(call);
     if (call.target === 'rpc:actualizar_viaje_con_entregas') return route.actualizar(call);
+    if (call.target === 'viajes' && has('limit')) return route.recientes(call);
     if (call.target === 'viajes') return has('delete') ? route.borrar(call) : route.detalle(call);
     if (call.target === 'gastos') return has('update') ? route.desvincular(call) : route.contarGastos(call);
     // Las devoluciones solo se CUENTAN desde esta pantalla: se borran en cascada por la base, sin un paso del front.
@@ -310,6 +315,20 @@ async function mount(entry: InitialEntry = '/viajes/nuevo') {
 }
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;
+/** No se navegó a ningún lado: ni a la lista ni al detalle de un viaje. */
+function expectSigueEnElFormulario() {
+  expect(byId('lista-de-viajes')).toBeNull();
+  expect(byId('detalle-del-viaje')).toBeNull();
+}
+/** Tras crear un viaje se abre SU detalle, con el aviso y sin pasar por la lista. */
+function expectDetalleDelViajeNuevo(volver = '') {
+  const detalle = byId('detalle-del-viaje')!;
+  expect(detalle).not.toBeNull();
+  expect(detalle.dataset.path).toBe(`/viajes/${NUEVO_VIAJE_ID}`);
+  expect(detalle.dataset.aviso).toBe('viaje-guardado');
+  expect(detalle.dataset.volver).toBe(volver);
+  expect(byId('lista-de-viajes')).toBeNull();
+}
 const bodyText = () => document.body.textContent ?? '';
 const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('button')];
 const buttonByText = (text: string) => buttons().find((b) => b.textContent?.includes(text));
@@ -481,10 +500,13 @@ describe('formulario de viaje: estructura', () => {
     expect(byId<HTMLInputElement>('viaje-km-recorridos')!.getAttribute('aria-invalid')).toBeNull();
   });
 
-  it('no manda nada a la base al abrirse, salvo la lista de clientes (y no hay "no encontrado")', async () => {
+  it('no manda nada a la base al abrirse, salvo la lista de clientes y la de viajes recientes (y no hay "no encontrado")', async () => {
     await mount();
     expect(crearCalls()).toHaveLength(0);
     expect(clientesListados()).toHaveLength(1);
+    // De viajes, UNA sola consulta: la de los recientes (con tope), no la de un viaje por id.
+    expect(callsTo('viajes')).toHaveLength(1);
+    expect(callsTo('viajes')[0]!.ops.map((o) => o.m)).toEqual(['select', 'order', 'order', 'limit', 'abortSignal']);
     expect(bodyText()).not.toContain('Viaje no encontrado');
   });
 });
@@ -576,7 +598,7 @@ describe('formulario de viaje: validación y foco', () => {
     expect(byId('viaje-origen')!.getAttribute('aria-describedby')).toContain('viaje-origen-error');
     expect(document.activeElement?.id).toBe('viaje-origen');
     expect(crearCalls()).toHaveLength(0);
-    expect(byId('lista-de-viajes')).toBeNull(); // sigue en el formulario
+    expectSigueEnElFormulario();
   });
 
   it('al corregir un campo se descarta su error y el foco avanza al siguiente error en orden visual', async () => {
@@ -889,7 +911,7 @@ describe('formulario de viaje: guardar (alta)', () => {
     expect(queryClient.getQueryState(delMes)?.isInvalidated).toBe(true);
   });
 
-  it('llama a crear_viaje_con_entregas con los argumentos exactos (recortados, null explícito, sin camión) y vuelve a la lista con "guardado"', async () => {
+  it('llama a crear_viaje_con_entregas con los argumentos exactos (recortados, null explícito, sin camión) y abre el detalle del viaje creado', async () => {
     await mount();
     await typeById('viaje-origen', '  Rosario ');
     await typeById('viaje-destino', ' Córdoba  ');
@@ -924,21 +946,18 @@ describe('formulario de viaje: guardar (alta)', () => {
     // Fue con timeout de escritura.
     expect(crearCalls()[0]!.ops.find((o) => o.m === 'abortSignal')!.args[0]).toBeInstanceOf(AbortSignal);
 
-    const lista = byId('lista-de-viajes')!;
-    expect(lista).not.toBeNull();
-    expect(lista.dataset.aviso).toBe('guardado');
-    expect(lista.dataset.search).toBe(''); // la fecha es hoy: el mes actual no se escribe
+    expectDetalleDelViajeNuevo(''); // la fecha es hoy: el mes actual no se escribe
     expect(actualizarCalls()).toHaveLength(0);
   });
 
-  it('un viaje de otro mes vuelve a la lista de ESE mes', async () => {
+  it('un viaje de otro mes: el detalle recibe el «volver» a la lista de ESE mes', async () => {
     await mount();
     await llenarLoMinimo();
     await cambiarFecha();
     await typeById('viaje-fecha', '2025-03-10');
     await guardar();
     expect(rpcArgs(crearCalls()[0]!).p_fecha).toBe('2025-03-10');
-    expect(byId('lista-de-viajes')!.dataset.search).toBe('?mes=2025-03');
+    expectDetalleDelViajeNuevo('?mes=2025-03');
   });
 
   it('doble toque en "Guardar": una sola llamada (queda bloqueado hasta salir de la pantalla)', async () => {
@@ -967,7 +986,7 @@ describe('formulario de viaje: guardar (alta)', () => {
     await selectValue(selectsDeCliente()[0], C_ALMACEN);
     await guardar();
 
-    expect(byId('lista-de-viajes')).toBeNull();
+    expectSigueEnElFormulario();
     expect(bodyText()).toContain('No hay señal');
     expect(buttonByText('Reintentar')).toBeTruthy();
     expect(byId<HTMLInputElement>('viaje-origen')!.value).toBe('Rosario');
@@ -980,7 +999,7 @@ describe('formulario de viaje: guardar (alta)', () => {
     const [primero, segundo] = crearCalls().map(rpcArgs);
     expect(segundo!.p_client_ref).toBe(primero!.p_client_ref);
     expect(segundo).toEqual(primero);
-    expect(byId('lista-de-viajes')!.dataset.aviso).toBe('guardado');
+    expectDetalleDelViajeNuevo();
   });
 
   it('respuesta perdida (el viaje SÍ se guardó): el reintento recibe creado = false y se trata como "Viaje guardado", sin duplicar ni actualizar', async () => {
@@ -997,7 +1016,7 @@ describe('formulario de viaje: guardar (alta)', () => {
     await settle(4);
     expect(crearCalls()).toHaveLength(2);
     expect(actualizarCalls()).toHaveLength(0);
-    expect(byId('lista-de-viajes')!.dataset.aviso).toBe('guardado'); // éxito, no error
+    expectDetalleDelViajeNuevo(); // éxito, no error
   });
 
   it('respuesta perdida y el usuario CAMBIÓ datos antes de reintentar: se actualiza el viaje ya guardado con lo que hay en pantalla', async () => {
@@ -1026,7 +1045,7 @@ describe('formulario de viaje: guardar (alta)', () => {
     expect(args.p_camion_id).toBeNull();
     expect(args.p_entregas).toEqual([{ cliente_id: C_FRIGO, incidencias: null }]);
     expect(Object.keys(args)).toHaveLength(11);
-    expect(byId('lista-de-viajes')!.dataset.aviso).toBe('guardado');
+    expectDetalleDelViajeNuevo();
   });
 
   it('23503 al guardar: además del mensaje, se vuelve a pedir la lista de clientes (así "actualiza la lista" es cierto y el cliente borrado deja de ofrecerse)', async () => {
@@ -1045,7 +1064,7 @@ describe('formulario de viaje: guardar (alta)', () => {
     await guardar();
     expect(bodyText()).toContain('Alguno de los clientes ya no existe: actualiza la lista y elígelo de nuevo.');
     expect(buttonByText('Reintentar')).toBeUndefined();
-    expect(byId('lista-de-viajes')).toBeNull();
+    expectSigueEnElFormulario();
     expect(byId<HTMLInputElement>('viaje-origen')!.value).toBe('Rosario'); // lo tipeado sigue
   });
 
@@ -1215,7 +1234,7 @@ describe('formulario de viaje: + Nuevo cliente', () => {
     expect(enter.defaultPrevented).toBe(true); // en un navegador real, esto es lo que evita el envío implícito del formulario
     expect(clientesInsertados()).toHaveLength(1);
     expect(crearCalls()).toHaveLength(0); // el viaje NO se envió
-    expect(byId('lista-de-viajes')).toBeNull();
+    expectSigueEnElFormulario();
   });
 
   it('si la creación falla por red: error con "Reintentar" y lo tipeado queda; el reintento manda el MISMO client_ref y, si el cliente ya estaba (respuesta perdida), lo usa sin crear otro ni avisar de duplicado', async () => {

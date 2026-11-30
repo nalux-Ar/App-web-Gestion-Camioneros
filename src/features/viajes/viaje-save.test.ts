@@ -240,6 +240,16 @@ describe('fingerprintOf', () => {
     for (const [i, cambio] of cambios.entries()) expect(fingerprintOf(cambio), `cambio ${i}`).not.toBe(original);
   });
 
+  it('la huella exacta, con su orden fijo (no incluye los id de las entregas)', () => {
+    const completos = datos(
+      { camion_id: CAMION_ID, km_inicial: 1, km_final: 2, km_recorridos: null, observaciones: 'Nota', ingreso: 100 },
+      [{ id: 'e-1', cliente_id: CLIENTE_A, incidencias: 'x' }],
+    );
+    expect(fingerprintOf(completos)).toBe(
+      JSON.stringify(['2026-10-02', 'Rosario', 'Córdoba', CAMION_ID, 1, 2, null, 'Nota', 100, [[CLIENTE_A, 'x']]]),
+    );
+  });
+
   it('null (vacío) y 0 no se confunden; tampoco "" con null', () => {
     expect(fingerprintOf(datos({ ingreso: 0 }))).not.toBe(fingerprintOf(datos({ ingreso: null })));
     expect(fingerprintOf(datos({ observaciones: '' }))).not.toBe(fingerprintOf(datos({ observaciones: null })));
@@ -254,7 +264,7 @@ describe('crearViaje', () => {
     const { io, crear, actualizar } = fakeIO();
     const sent = new Set<string>();
     const r = await crearViaje({ datos: datos({ ingreso: 500 }), clientRef: REF, sent, io });
-    expect(r).toBe('creado');
+    expect(r).toStrictEqual({ resultado: 'creado', viajeId: VIAJE_ID });
     expect(crear).toHaveBeenCalledTimes(1);
     expect(crear.mock.calls[0]![0].p_client_ref).toBe(REF);
     expect(crear.mock.calls[0]![0].p_ingreso).toBe(500);
@@ -265,7 +275,7 @@ describe('crearViaje', () => {
   it('creado = false con lo MISMO que se mandó -> "ya-guardado" (éxito, no error) y NO actualiza', async () => {
     const { io, crear, actualizar } = fakeIO(async () => ({ viajeId: VIAJE_ID, creado: false }));
     const r = await crearViaje({ datos: datos(), clientRef: REF, sent: new Set(), io });
-    expect(r).toBe('ya-guardado');
+    expect(r).toStrictEqual({ resultado: 'ya-guardado', viajeId: VIAJE_ID });
     expect(crear).toHaveBeenCalledTimes(1);
     expect(actualizar).not.toHaveBeenCalled();
   });
@@ -282,7 +292,7 @@ describe('crearViaje', () => {
 
     await expect(crearViaje({ datos: mismo, clientRef: REF, sent, io })).rejects.toThrow();
     const r = await crearViaje({ datos: mismo, clientRef: REF, sent, io });
-    expect(r).toBe('ya-guardado');
+    expect(r).toStrictEqual({ resultado: 'ya-guardado', viajeId: VIAJE_ID });
     expect(actualizar).not.toHaveBeenCalled();
     // Los dos intentos usaron el MISMO client_ref.
     expect(crear.mock.calls.map((c) => c[0].p_client_ref)).toEqual([REF, REF]);
@@ -305,7 +315,7 @@ describe('crearViaje', () => {
     await expect(crearViaje({ datos: A, clientRef: REF, sent, io })).rejects.toThrow();
     const r = await crearViaje({ datos: B, clientRef: REF, sent, io });
 
-    expect(r).toBe('ya-guardado-actualizado');
+    expect(r).toStrictEqual({ resultado: 'ya-guardado-actualizado', viajeId: VIAJE_ID });
     expect(crear).toHaveBeenCalledTimes(2);
     expect(actualizar).toHaveBeenCalledTimes(1);
     const args = actualizar.mock.calls[0]![0];
@@ -330,7 +340,7 @@ describe('crearViaje', () => {
     const sent = new Set<string>();
     await expect(crearViaje({ datos: datos({ camion_id: CAMION_ID }), clientRef: REF, sent, io })).rejects.toThrow();
     const r = await crearViaje({ datos: datos({ camion_id: CAMION_ID, origen: 'San Lorenzo' }), clientRef: REF, sent, io });
-    expect(r).toBe('ya-guardado-actualizado');
+    expect(r.resultado).toBe('ya-guardado-actualizado');
     expect(actualizar.mock.calls[0]![0].p_camion_id).toBe(CAMION_ID);
   });
 
@@ -343,7 +353,7 @@ describe('crearViaje', () => {
     });
     const sent = new Set<string>();
     await expect(crearViaje({ datos: datos(), clientRef: REF, sent, io })).rejects.toThrow();
-    expect(await crearViaje({ datos: datos({ camion_id: CAMION_ID }), clientRef: REF, sent, io })).toBe('ya-guardado-actualizado');
+    expect((await crearViaje({ datos: datos({ camion_id: CAMION_ID }), clientRef: REF, sent, io })).resultado).toBe('ya-guardado-actualizado');
     expect(actualizar.mock.calls[0]![0].p_camion_id).toBe(CAMION_ID);
   });
 
@@ -362,7 +372,7 @@ describe('crearViaje', () => {
     });
     const sent = new Set<string>();
     await expect(crearViaje({ datos: datos({ origen: 'A' }), clientRef: REF, sent, io })).rejects.toThrow();
-    expect(await crearViaje({ datos: datos({ origen: 'B' }), clientRef: REF, sent, io })).toBe('creado');
+    expect((await crearViaje({ datos: datos({ origen: 'B' }), clientRef: REF, sent, io })).resultado).toBe('creado');
     expect(actualizar).not.toHaveBeenCalled();
   });
 
@@ -379,7 +389,7 @@ describe('crearViaje', () => {
     const B = datos({ origen: 'B' });
     await expect(crearViaje({ datos: B, clientRef: REF, sent, io })).rejects.toThrow();
     // Reintento con los mismos datos B: sent = {A, B} -> no es "lo mismo que todo lo enviado": actualiza otra vez.
-    expect(await crearViaje({ datos: B, clientRef: REF, sent, io })).toBe('ya-guardado-actualizado');
+    expect((await crearViaje({ datos: B, clientRef: REF, sent, io })).resultado).toBe('ya-guardado-actualizado');
     expect(actualizar).toHaveBeenCalledTimes(2);
   });
 
@@ -400,6 +410,23 @@ describe('crearViaje', () => {
       throw error;
     });
     await expect(crearViaje({ datos: datos(), clientRef: REF, sent: new Set(), io })).rejects.toBe(error);
+  });
+});
+
+describe('crearViaje devuelve el id que dio la base', () => {
+  // Un id distinto de todo lo demás que se usa en la prueba: así se ve que sale de la respuesta de `crear`.
+  const ID_DE_LA_BASE = '66666666-6666-4666-8666-666666666666';
+
+  it.each([
+    ['creado', true, [] as string[]],
+    ['ya-guardado', false, [] as string[]],
+    ['ya-guardado-actualizado', false, ['un envío anterior distinto']],
+  ] as const)('%s: el resultado y el viajeId, sin transformarlo', async (resultado, creado, anteriores) => {
+    const { io, actualizar } = fakeIO(async () => ({ viajeId: ID_DE_LA_BASE, creado }));
+    const r = await crearViaje({ datos: datos(), clientRef: REF, sent: new Set(anteriores), io });
+    expect(r).toStrictEqual({ resultado, viajeId: ID_DE_LA_BASE });
+    expect(actualizar).toHaveBeenCalledTimes(resultado === 'ya-guardado-actualizado' ? 1 : 0);
+    if (resultado === 'ya-guardado-actualizado') expect(actualizar.mock.calls[0]![0].p_viaje_id).toBe(ID_DE_LA_BASE);
   });
 });
 

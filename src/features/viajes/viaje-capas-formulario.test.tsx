@@ -116,6 +116,8 @@ function installResponder() {
     }
     if (call.target === 'rpc:crear_viaje_con_entregas') return ok([{ viaje_id: NUEVO_VIAJE_ID, creado: true }]);
     if (call.target === 'rpc:actualizar_viaje_con_entregas') return ok(null);
+    // Los viajes recientes (los pide un viaje nuevo): sin ninguno, así no aparece «Repetir un recorrido».
+    if (call.target === 'viajes' && has('limit')) return ok([]);
     if (call.target === 'viajes' && has('maybeSingle')) return detalle();
     if (call.target === 'gastos' && has('neq')) return { data: null, count: gastosAMover, error: null, status: 200 };
     throw new Error(`pedido inesperado: ${call.target} ${call.ops.map((o) => o.m).join('.')}`);
@@ -170,6 +172,7 @@ async function mount(entry: InitialEntry = '/viajes/nuevo') {
                 <Routes>
                   <Route path="/viajes/nuevo" element={<ViajeFormPage modo="nuevo" />} />
                   <Route path="/viajes/:id/editar" element={<ViajeFormPage modo="editar" />} />
+                  <Route path="/viajes/:id" element={<div id="detalle-del-viaje" />} />
                   <Route path="/viajes" element={<div id="lista-de-viajes" />} />
                 </Routes>
               </RequireMember>

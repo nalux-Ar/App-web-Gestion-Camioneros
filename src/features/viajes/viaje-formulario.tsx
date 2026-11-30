@@ -29,6 +29,7 @@ import { charLength } from '@/lib/text';
 import { useFechaPlegada } from '@/lib/use-fecha-plegada';
 import { usePliegue } from '@/lib/use-pliegue';
 import { useSubmitFeedback } from '@/lib/use-submit-feedback';
+import { isUuid } from '@/lib/uuid';
 import { generateClientRef } from './client-ref';
 import {
   GUARDAR_VIAJE_CONTEXT,
@@ -53,6 +54,8 @@ import {
   hayTexto,
   primerCampoDeKm,
 } from './viaje-pliegue';
+import { recorridoSinEscribir, type Recorrido } from './viaje-recorridos';
+import { RepetirRecorrido } from './viaje-repetir-recorrido';
 import {
   CLIENTES_SIN_CARGAR_MESSAGE,
   SIN_ERRORES,
@@ -97,12 +100,17 @@ interface ViajeFormularioProps {
  * `usePliegue`). Los km se anotan de una de dos formas (el total o los del tablero): ver `ViajeKm`. El foco al primer
  * error sigue ese orden visual (`primerErrorEnPantalla`), no el de la validación.
  *
+ * «Repetir un recorrido» (solo en un viaje nuevo y con Origen y Destino vacíos, ver `RepetirRecorrido`) va DEBAJO de
+ * Destino a propósito: aparece cuando llega su consulta y desaparece al empezar a escribir sin mover el campo en el que se
+ * está escribiendo.
+ *
  * Resiliencia (patrón de src/lib/use-submit-feedback.ts):
  *  - El estado de los campos vive acá, en memoria, y NO se limpia si el guardado falla.
  *  - "Reintentar" reenvía el formulario con los mismos valores. En el ALTA es idempotente: un `client_ref`
  *    generado al abrir el formulario, igual en cada reintento (ver `crearViaje`), así que un reintento
  *    tras una respuesta perdida no duplica el viaje.
- *  - Tras guardar, la pantalla queda bloqueada ("Guardando…") hasta que se navega a la lista.
+ *  - Tras guardar, la pantalla queda bloqueada ("Guardando…") hasta que se navega: un viaje NUEVO abre su detalle (con
+ *    «Volver» a la lista de su mes); uno editado vuelve a donde se abrió (el detalle o la lista).
  *
  * Edición: "último guardado gana" entre pestañas. Se guarda un REEMPLAZO COMPLETO del viaje y de su lista
  * de entregas (las que no se mandan, se borran): si otra pestaña cambió algo mientras esta estaba abierta,
@@ -230,6 +238,14 @@ export function ViajeFormulario({ viaje, volver, desdeDetalle = false, desdeClie
     );
   }
 
+  /** Elegir un recorrido reciente completa SOLO origen y destino (y descarta sus errores); el foco sigue en «Lo que cobraste»
+   *  (el botón tocado desaparece). */
+  function repetirRecorrido({ origen, destino }: Recorrido) {
+    setField('origen', origen);
+    setField('destino', destino);
+    pedirFoco({ tipo: 'campo', field: 'ingreso' });
+  }
+
   /** «Cambiar» y los botones de los pliegues: se despliega y el foco pasa al primer campo (el efecto del foco corre cuando ya existe). */
   function abrirFecha() {
     fechaPlegada.abrir();
@@ -313,18 +329,20 @@ export function ViajeFormulario({ viaje, volver, desdeDetalle = false, desdeClie
     setErrors(SIN_ERRORES);
     const { datos } = validation;
 
-    const result = await run<void>(async () => {
+    // Devuelve el id del viaje creado (null al editar).
+    const result = await run<string | null>(async () => {
       if (viaje) {
         // Reemplazo completo, con el camión del FORMULARIO (`datos.columns.camion_id`): el que ya tenía o el elegido.
         await actualizar.mutateAsync({ tenantId, viajeId: viaje.id, datos });
-        return;
+        return null;
       }
       // `crearViaje` trata "ya estaba guardado" (creado = false) como éxito.
-      await crear.mutateAsync({ tenantId, datos, clientRef, sent: sentRef.current });
+      const { viajeId } = await crear.mutateAsync({ tenantId, datos, clientRef, sent: sentRef.current });
+      return viajeId;
     });
 
     if (!result.ok) return; // el error ya se muestra en la SubmitBar, sin tocar los campos
-    if (!mountedRef.current) return; // se fue de la pantalla mientras guardaba: no arrastrarlo a la lista
+    if (!mountedRef.current) return; // se fue de la pantalla mientras guardaba: no arrastrarlo a otra
 
     if (!editando) {
       sentRef.current.clear();
@@ -338,7 +356,17 @@ export function ViajeFormulario({ viaje, volver, desdeDetalle = false, desdeClie
       });
       return;
     }
-    // A la lista del mes del viaje (si es de otro mes, así se ve que quedó guardado).
+    if (isUuid(result.data)) {
+      // Viaje NUEVO: a su detalle (ahí se le anotan los gastos), y «Volver» lleva a la lista de su mes. Ruta armada acá y
+      // solo con un uuid validado.
+      navigate(rutaDelViaje(result.data.toLowerCase()), {
+        replace: true,
+        state: { aviso: 'viaje-guardado' satisfies DetalleAviso, volver: searchDelMesDeFecha(datos.columns.fecha) },
+      });
+      return;
+    }
+    // Una edición abierta desde la lista (o un alta cuyo id no sea un uuid): a la lista del mes del viaje (si es de otro
+    // mes, así se ve que quedó guardado).
     navigate(`/viajes${searchDelMesDeFecha(datos.columns.fecha)}`, {
       replace: true,
       state: { aviso: 'guardado' satisfies ViajeAviso },
@@ -382,6 +410,8 @@ export function ViajeFormulario({ viaje, volver, desdeDetalle = false, desdeClie
             error={errors.campos.destino}
           />
         </div>
+
+        {editando ? null : <RepetirRecorrido visible={recorridoSinEscribir(values)} onElegir={repetirRecorrido} />}
 
         <CamionSelector
           id={CAMPO_DOM_IDS.camionId}

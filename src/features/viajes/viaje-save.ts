@@ -159,6 +159,12 @@ export function fingerprintOf({ columns, entregas }: ViajeDatos): string {
  */
 export type CrearViajeResultado = 'creado' | 'ya-guardado' | 'ya-guardado-actualizado';
 
+export interface ViajeCreado {
+  resultado: CrearViajeResultado;
+  /** El id que devolvió la base (en los tres casos): la pantalla abre el detalle de ese viaje. */
+  viajeId: string;
+}
+
 interface CrearViajeArgsFlow {
   datos: ViajeDatos;
   clientRef: string;
@@ -186,20 +192,20 @@ interface CrearViajeArgsFlow {
  *
  * Nunca upsert. Cualquier error se propaga tal cual (con su `code`) para que `mapDataError` lo traduzca.
  */
-export async function crearViaje({ datos, clientRef, sent, io }: CrearViajeArgsFlow): Promise<CrearViajeResultado> {
+export async function crearViaje({ datos, clientRef, sent, io }: CrearViajeArgsFlow): Promise<ViajeCreado> {
   const fingerprint = fingerprintOf(datos);
   sent.add(fingerprint);
 
   const { viajeId, creado } = await io.crear(buildCrearArgs(datos, clientRef));
-  if (creado) return 'creado';
+  if (creado) return { resultado: 'creado', viajeId };
 
   const sameAsEverythingSent = sent.size === 1 && sent.has(fingerprint);
-  if (sameAsEverythingSent) return 'ya-guardado';
+  if (sameAsEverythingSent) return { resultado: 'ya-guardado', viajeId };
 
   // Con el camión de lo que está en pantalla. Antes de la Etapa 5 acá iba `null` ("el formulario lo creó sin camión"):
   // con camiones eso BORRABA el camión del viaje recién creado si el usuario había cambiado algo entre intentos.
   await io.actualizar(buildActualizarArgs(viajeId, datos));
-  return 'ya-guardado-actualizado';
+  return { resultado: 'ya-guardado-actualizado', viajeId };
 }
 
 // ---------------------------------------------------------------------------

@@ -107,6 +107,8 @@ function installResponder() {
     if (call.target === 'clientes') return ok([]);
     if (call.target === 'rpc:crear_viaje_con_entregas') return route.crear(call);
     if (call.target === 'rpc:actualizar_viaje_con_entregas') return route.actualizar(call);
+    // Los viajes recientes (los pide un viaje nuevo): sin ninguno, así no aparece «Repetir un recorrido».
+    if (call.target === 'viajes' && has('limit')) return ok([]);
     if (call.target === 'viajes' && has('maybeSingle')) return route.detalle(call);
     if (call.target === 'gastos' && has('neq')) return route.gastosAMover(call);
     throw new Error(`pedido inesperado: ${call.target} ${call.ops.map((o) => o.m).join('.')}`);
@@ -160,7 +162,14 @@ async function mount(entry: InitialEntry = '/viajes/nuevo') {
                 <Routes>
                   <Route path="/viajes/nuevo" element={<ViajeFormPage modo="nuevo" />} />
                   <Route path="/viajes/:id/editar" element={<ViajeFormPage modo="editar" />} />
-                  <Route path="/viajes/:id" element={<div id="detalle-del-viaje" />} />
+                  <Route
+                    path="/viajes/:id"
+                    element={
+                      <div id="detalle-del-viaje">
+                        <Link to="/viajes/nuevo">Otro viaje</Link>
+                      </div>
+                    }
+                  />
                   <Route
                     path="/viajes"
                     element={
@@ -722,7 +731,8 @@ describe('viaje nuevo: el camión activo (Etapa 5c)', () => {
     await llenarLoMinimo();
     await guardar();
     expect(rpcArgs(crearCalls()[0]!).p_camion_id).toBe(A.id);
-    expect(byId('lista-de-viajes')).not.toBeNull();
+    expect(byId('detalle-del-viaje')).not.toBeNull();
+    expect(byId('lista-de-viajes')).toBeNull();
     // Mismo árbol (mismo miembro en memoria): otro viaje nuevo.
     await click([...document.querySelectorAll('a')].find((a) => a.textContent === 'Otro viaje'));
     await settle(4);

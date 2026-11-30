@@ -111,6 +111,13 @@ describe('la ayuda para anotar un viaje: la pantalla por capas', () => {
     }
   });
 
+  it('dice que en un viaje NUEVO se puede tocar un recorrido reciente y que al guardarlo se abre ese viaje', () => {
+    const punto = ayuda.puntos.find((p) => p.includes('recorrido reciente'));
+    expect(punto).toBe('En un viaje nuevo puedes tocar un recorrido reciente. Al guardarlo, se abre ese viaje.');
+    // Las dos cosas valen solo para un viaje nuevo: editado desde la lista, guardar vuelve a la lista.
+    expect(punto).toMatch(/^En un viaje nuevo /);
+  });
+
   it('dice qué hace falta completar, que la fecha ya viene puesta, las dos formas de los km y que los km y la nota son opcionales', () => {
     expect(ayuda.puntos[0]).toBe('Completa el origen y el destino. La fecha ya viene puesta: toca «Cambiar» si fue otro día.');
     expect(texto).toContain('el total del viaje o los dos números del tablero');

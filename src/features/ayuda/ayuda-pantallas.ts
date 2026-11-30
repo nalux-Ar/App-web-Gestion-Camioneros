@@ -60,8 +60,8 @@ export const AYUDA_VIAJE_FORM: AyudaPantalla = {
   titulo: 'Ayuda para anotar un viaje',
   puntos: [
     'Completa el origen y el destino. La fecha ya viene puesta: toca «Cambiar» si fue otro día.',
-    'En «Lo que cobraste» pones el monto que te pagaron por el viaje.',
-    'Con «Agregar entrega» anotas cada cliente. Si pasó algo, toca «Agregar un problema».',
+    'En un viaje nuevo puedes tocar un recorrido reciente. Al guardarlo, se abre ese viaje.',
+    'Anota «Lo que cobraste». Cada cliente va en «Agregar entrega». Si pasó algo: «Agregar un problema».',
     'Con «Agregar kilómetros» anotas el total del viaje o los dos números del tablero.',
     'Con «Agregar nota» escribes un comentario del viaje. Los km y la nota son opcionales.',
   ],

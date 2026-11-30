@@ -11,7 +11,7 @@ import { useClientes } from '@/features/clientes/use-clientes';
 import { mapDataError } from '@/lib/data-errors';
 import { useScrollToTopOnMount } from '@/lib/use-scroll-to-top';
 import { isUuid } from '@/lib/uuid';
-import { useViaje } from './use-viajes';
+import { useViaje, useViajesRecientes } from './use-viajes';
 import { ViajeFormulario } from './viaje-formulario';
 import { leerDesdeViaje, rutaDelViaje } from './viaje-navegacion';
 import { ViajeNoEncontrado } from './viaje-no-encontrado';
@@ -55,6 +55,8 @@ export function ViajeFormPage({ modo }: ViajeFormPageProps) {
   useClientes({ enabled: !idInvalido });
   // Lo mismo con los camiones (el formulario los necesita para el camión del viaje); `fresca`: igual que en el formulario.
   useCamiones({ enabled: !idInvalido, fresca: true });
+  // Y los viajes recientes, solo para un viaje NUEVO: de ahí salen los recorridos para repetir (al editar no se piden).
+  useViajesRecientes({ enabled: modo === 'nuevo' });
 
   const titulo = modo === 'nuevo' ? 'Nuevo viaje' : 'Editar viaje';
 

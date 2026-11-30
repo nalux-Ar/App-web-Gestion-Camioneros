@@ -9,7 +9,7 @@ import { invalidarResumen } from '@/features/resumen/invalidar-resumen';
 import { classifyDataError, mentionsConstraint } from '@/lib/data-errors';
 import type { ConteosDelViaje } from './eliminar-viaje-textos';
 import type { ViajeDatos } from './viaje-form';
-import { actualizarViaje, crearViaje, type CrearViajeResultado } from './viaje-save';
+import { actualizarViaje, crearViaje, type ViajeCreado } from './viaje-save';
 import { eliminarViajeDesvinculandoGastos, viajeWriteIO } from './viajes-api';
 import { viajesKeys } from './viajes-keys';
 
@@ -76,7 +76,7 @@ export interface CrearViajeVariables {
 
 export function useCrearViaje() {
   const queryClient = useQueryClient();
-  return useMutation<CrearViajeResultado, Error, CrearViajeVariables>({
+  return useMutation<ViajeCreado, Error, CrearViajeVariables>({
     scope: { id: 'crear-viaje' },
     mutationFn: ({ datos, clientRef, sent }) => crearViaje({ datos, clientRef, sent, io: viajeWriteIO }),
     onSettled: (_resultado, error, { tenantId }) => invalidarTrasGuardar(queryClient, tenantId, error),
