@@ -4,6 +4,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { Session } from '@supabase/supabase-js';
 
 import { limpiarTourVistoLocal } from '@/features/ayuda/tour-version';
+import { puedeHaberSesionGuardada } from '@/features/borrador/borrador-almacen';
+import { barrerBorradores, borrarBorradoresDeOtros, borrarTodosLosBorradores } from '@/features/borrador/borrador-limpieza';
 import { limpiarUltimaPantalla } from '@/features/reportar/ultima-pantalla';
 import { limpiarErroresRecientes } from '@/lib/errores-recientes';
 import { supabase } from '@/lib/supabase';
@@ -50,6 +52,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // `null` = sin sesión, string = id del usuario. Es un ref y no estado
   // porque solo lo lee el listener de abajo y no debe provocar renders.
   const lastUserIdRef = useRef<string | null | undefined>(undefined);
+  // ¿Ya se resolvió el primer `getSession()`? El efecto de abajo vuelve a correr al cambiar de ruta (cambia
+  // `navigate`) y solo el primero es «el arranque».
+  const arranqueResueltoRef = useRef(false);
+
+  // Borradores de formularios: al arrancar se barren los vencidos o inservibles. Cuándo se borran los demás está
+  // abajo, APARTE de `limpiarRegistrosDeLaSesion`: esa corre ante cualquier "sin sesión", incluido un corte de señal
+  // con el token vencido, y ahí lo escrito no se puede perder.
+  useEffect(() => {
+    barrerBorradores();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -81,8 +93,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(({ data, error }) => {
       if (!active) return;
+      if (data.session) {
+        borrarBorradoresDeOtros(data.session.user.id);
+      } else if (
+        !arranqueResueltoRef.current &&
+        error === null &&
+        typeof lastUserIdRef.current !== 'string' &&
+        !puedeHaberSesionGuardada()
+      ) {
+        // Arranque SIN sesión confirmado. La sesión puede seguir guardada con error (sin señal y con el token vencido)
+        // y también sin él (storage lleno: auth-js trabaja en memoria y no la lee).
+        borrarTodosLosBorradores();
+      }
+      arranqueResueltoRef.current = true;
       syncQueryCache(data.session);
       setSession(data.session);
       setStatus('ready');
@@ -90,6 +115,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
+      // Solo `SIGNED_OUT` es un cierre de verdad: `INITIAL_SESSION` llega vacío también cuando falló la señal.
+      if (event === 'SIGNED_OUT') borrarTodosLosBorradores();
+      else if (nextSession) borrarBorradoresDeOtros(nextSession.user.id);
       syncQueryCache(nextSession);
       setSession(nextSession);
       setStatus('ready');
@@ -151,6 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // igual no queda nada del usuario que se va. Vaciar dos veces es gratis.
     queryClient.clear();
     limpiarRegistrosDeLaSesion();
+    borrarTodosLosBorradores();
     navigate('/ingresar', { replace: true });
     return { ok: true };
   }, [navigate, queryClient]);

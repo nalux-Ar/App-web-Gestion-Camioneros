@@ -13,6 +13,7 @@ import { clearCachedThemePreference, writeCachedThemePreference } from '@/lib/th
 import { useAuth } from '@/features/auth/use-auth';
 import { NETWORK_ERROR_MESSAGE } from '@/features/auth/auth-errors';
 import { guardarTourVistoLocal, leerTourVistoLocal, limpiarTourVistoLocal, normalizarVersion } from '@/features/ayuda/tour-version';
+import { borrarBorradoresDeUsuario } from '@/features/borrador/borrador-limpieza';
 import type { Enums } from '@/lib/database.types';
 import { isUuid } from '@/lib/uuid';
 import { MemberContext, type MemberContextValue, type MemberInfo, type MemberStatus } from './member-context';
@@ -132,6 +133,8 @@ export function MemberProvider({ children }: { children: ReactNode }) {
       }
 
       if (!data) {
+        // Esta persona no tiene cuenta (confirmado por la base, sin error): lo que hubiera sin guardar ya no es de nadie.
+        borrarBorradoresDeUsuario(userId);
         setMember(null);
         setStatus('no-member');
         return;
