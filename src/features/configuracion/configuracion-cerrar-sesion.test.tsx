@@ -190,7 +190,7 @@ describe('Configuración: «Cerrar sesión» en la tarjeta «Tu cuenta»', () =>
     await montar();
     await tocar(botonPorTexto('Cerrar sesión'));
     expect(signOut).not.toHaveBeenCalled();
-    expect(tarjetaCuenta().textContent).toContain('¿Cerrar sesión? Para volver a entrar necesitas tu correo y tu contraseña.');
+    expect(tarjetaCuenta().textContent).toContain('¿Cerrar sesión? Se pierde lo que no guardaste. Para volver a entrar necesitas tu correo y tu contraseña.');
     expect(botones(tarjetaCuenta()).map((b) => b.textContent?.trim())).toEqual(['Sí, cerrar', 'No']);
   });
 

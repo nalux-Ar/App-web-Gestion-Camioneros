@@ -260,6 +260,34 @@ export const gastoLoteWriteIO: GastoLoteWriteIO = {
   updateByClientRef: gastoWriteIO.updateByClientRef,
 };
 
+/** Un gasto que ya existe con alguna de las claves consultadas. */
+export interface GastoYaGuardado {
+  id: string;
+  /** 'YYYY-MM-DD' */
+  fecha: string;
+}
+
+/**
+ * ¿Ya hay algún gasto con alguna de estas claves de idempotencia (`client_ref`)? SOLO LECTURA (el filtro por tenant lo pone la base
+ * con RLS). Se llama justo antes de enviar un gasto recuperado de un borrador: lleva el timeout de las escrituras porque de ella
+ * depende el guardado y no puede quedar colgada. Sin claves, con alguna que no es uuid o con una respuesta que no es una lista, tira:
+ * quien llama no manda nada si no pudo comprobarlo.
+ */
+export async function buscarGastosPorClaves(clientRefs: readonly string[]): Promise<GastoYaGuardado[]> {
+  if (clientRefs.length === 0 || !clientRefs.every((ref) => isUuid(ref))) {
+    throw new DataRequestError({ message: 'Claves inválidas para la consulta', code: '22023' });
+  }
+  const filas = unwrap(
+    await supabase
+      .from('gastos')
+      .select('id, fecha')
+      .in('client_ref', [...clientRefs])
+      .abortSignal(writeTimeoutSignal()),
+  );
+  if (!Array.isArray(filas)) throw new DataRequestError({ message: 'Respuesta inesperada al consultar por claves' });
+  return filas;
+}
+
 /** Edición: UPDATE por id (nunca upsert). 0 filas = el gasto ya no existe → `RecordNotFoundError`. */
 export async function actualizarGasto(id: string, changes: RowChanges<'gastos'>): Promise<void> {
   const rows = unwrap(

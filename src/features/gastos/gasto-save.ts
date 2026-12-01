@@ -21,8 +21,10 @@ export interface GastoWriteIO {
  *   en pantalla: el gasto ya estaba guardado tal cual. Éxito, no error.
  * - `ya-guardado-actualizado`: ya existía, pero el usuario cambió datos entre intentos: se actualizó
  *   con lo que hay en pantalla.
+ * - `ya-existia` (solo con `sinActualizar`): ya existía ese `client_ref` y no se tocó nada. No se sabe
+ *   con qué datos quedó: quien llama tiene que decirlo, nunca tratarlo como un guardado.
  */
-export type CrearGastoResultado = 'creado' | 'ya-guardado' | 'ya-guardado-actualizado';
+export type CrearGastoResultado = 'creado' | 'ya-guardado' | 'ya-guardado-actualizado' | 'ya-existia';
 
 interface CrearGastoArgs {
   columns: GastoColumns;
@@ -35,6 +37,8 @@ interface CrearGastoArgs {
    */
   sent: Set<string>;
   io: GastoWriteIO;
+  /** Modo conservador (un gasto recuperado de un borrador): si ya existe, NUNCA se actualiza. */
+  sinActualizar?: boolean;
 }
 
 /**
@@ -51,7 +55,7 @@ interface CrearGastoArgs {
  *
  * Cualquier otro error (incluido otro 23505) se propaga tal cual.
  */
-export async function crearGasto({ columns, clientRef, sent, io }: CrearGastoArgs): Promise<CrearGastoResultado> {
+export async function crearGasto({ columns, clientRef, sent, io, sinActualizar = false }: CrearGastoArgs): Promise<CrearGastoResultado> {
   const fingerprint = fingerprintOf(columns);
   sent.add(fingerprint);
 
@@ -61,6 +65,8 @@ export async function crearGasto({ columns, clientRef, sent, io }: CrearGastoArg
   } catch (error) {
     if (!isClientRefDuplicate(error)) throw error;
   }
+
+  if (sinActualizar) return 'ya-existia';
 
   const sameAsEverythingSent = sent.size === 1 && sent.has(fingerprint);
   if (sameAsEverythingSent) return 'ya-guardado';

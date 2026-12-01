@@ -31,8 +31,9 @@ export interface GastoLoteWriteIO {
  *   estaban guardados tal cual. Éxito, no error.
  * - `ya-guardados-actualizados`: ya existían, pero el usuario cambió datos entre intentos: se actualizó CADA gasto con lo que hay
  *   en pantalla.
+ * - `ya-existian` (solo con `sinActualizar`): alguno de los `client_ref` ya existía y no se tocó ni se insertó nada.
  */
-export type CrearGastosResultado = 'creados' | 'ya-guardados' | 'ya-guardados-actualizados';
+export type CrearGastosResultado = 'creados' | 'ya-guardados' | 'ya-guardados-actualizados' | 'ya-existian';
 
 /** Un gasto de la carga con SU clave de idempotencia. */
 export interface GastoParaGuardar {
@@ -51,6 +52,11 @@ interface CrearGastosArgs {
    */
   sent: Set<string>;
   io: GastoLoteWriteIO;
+  /**
+   * Modo conservador (un gasto recuperado de un borrador): si ya existe NUNCA se actualiza ni se reinsertan los que falten. Tampoco
+   * se exige que los `client_ref` sean los del intento anterior: antes de llegar acá se consultó por TODOS y no había ninguno.
+   */
+  sinActualizar?: boolean;
 }
 
 /** Separa, dentro de una huella, el conjunto de `client_ref` del contenido (`JSON.stringify` nunca escribe un salto de línea crudo). */
@@ -112,13 +118,13 @@ function revisarItems(items: readonly GastoParaGuardar[]): void {
  * Tira `LoteDeGastosInvalidoError` (también antes de tocar la red) si no hay gastos, hay más de `MAX_GASTOS_POR_CARGA` o los
  * `client_ref` no son uuid distintos.
  */
-export async function crearGastos({ items, sent, io }: CrearGastosArgs): Promise<CrearGastosResultado> {
+export async function crearGastos({ items, sent, io, sinActualizar = false }: CrearGastosArgs): Promise<CrearGastosResultado> {
   revisarItems(items);
 
   const huella = huellaDelLote(items);
   const refs = refsDeLaHuella(huella);
   for (const anterior of sent) {
-    if (refsDeLaHuella(anterior) !== refs) throw new LoteDeGastosDistintoError();
+    if (!sinActualizar && refsDeLaHuella(anterior) !== refs) throw new LoteDeGastosDistintoError();
   }
 
   sent.add(huella);
@@ -129,6 +135,8 @@ export async function crearGastos({ items, sent, io }: CrearGastosArgs): Promise
   } catch (error) {
     if (!isClientRefDuplicate(error)) throw error;
   }
+
+  if (sinActualizar) return 'ya-existian';
 
   const sameAsEverythingSent = sent.size === 1 && sent.has(huella);
   if (sameAsEverythingSent) return 'ya-guardados';

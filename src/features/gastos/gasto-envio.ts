@@ -1,3 +1,4 @@
+import type { ClavesDelBorrador } from '@/features/borrador/borrador-sobre';
 import { generateClientRef } from './client-ref';
 
 /**
@@ -26,6 +27,19 @@ export function nuevoEnvio(generar: () => string = generateClientRef): EnvioDeLa
 /** El reinicio, para después de guardar bien y para «Empezar de nuevo»: un envío ENTERO nuevo, nunca solo una de sus dos partes. */
 export function reiniciarEnvio(generar: () => string = generateClientRef): EnvioDeLaCarga {
   return nuevoEnvio(generar);
+}
+
+/**
+ * El envío de un gasto recuperado de un borrador: las claves guardadas y ninguna huella (un recuperado nunca actualiza, así que no
+ * hace falta saber qué se mandó antes: se consulta a la base).
+ */
+export function envioConClaves({ unica, porCategoria }: ClavesDelBorrador): EnvioDeLaCarga {
+  return { sent: new Set<string>(), clave: unica, porCategoria: new Map(porCategoria) };
+}
+
+/** Las claves de un envío, como las guarda el borrador. */
+export function clavesDelEnvio({ clave, porCategoria }: EnvioDeLaCarga): ClavesDelBorrador {
+  return { unica: clave, porCategoria };
 }
 
 /** La clave de esta categoría: siempre la misma dentro de un envío (los reintentos mandan lo mismo) y distinta de la de las demás. */

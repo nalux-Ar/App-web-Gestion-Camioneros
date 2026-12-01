@@ -61,12 +61,15 @@ export interface CrearGastoVariables {
   clientRef: string;
   /** Huellas de lo ya mandado con este `clientRef` (ver `crearGasto`). Se modifica. */
   sent: Set<string>;
+  /** Un gasto recuperado de un borrador: si ya existe no se actualiza (ver `crearGasto`). */
+  sinActualizar?: boolean;
 }
 
 export function useCrearGasto() {
   const queryClient = useQueryClient();
   return useMutation<CrearGastoResultado, Error, CrearGastoVariables>({
-    mutationFn: ({ columns, clientRef, sent }) => crearGasto({ columns, clientRef, sent, io: gastoWriteIO }),
+    mutationFn: ({ columns, clientRef, sent, sinActualizar }) =>
+      crearGasto({ columns, clientRef, sent, sinActualizar, io: gastoWriteIO }),
     onSuccess: (_resultado, { tenantId }) => {
       void queryClient.invalidateQueries({ queryKey: gastosKeys.all(tenantId) });
     },
@@ -81,6 +84,8 @@ export interface CrearGastosVariables {
   items: readonly GastoParaGuardar[];
   /** Huellas de lo ya mandado con estos `client_ref` (ver `crearGastos`). Se modifica. */
   sent: Set<string>;
+  /** Un gasto recuperado de un borrador: si ya existen no se actualizan (ver `crearGastos`). */
+  sinActualizar?: boolean;
 }
 
 /**
@@ -93,7 +98,7 @@ export interface CrearGastosVariables {
 export function useCrearGastos() {
   const queryClient = useQueryClient();
   return useMutation<CrearGastosResultado, Error, CrearGastosVariables>({
-    mutationFn: ({ items, sent }) => crearGastos({ items, sent, io: gastoLoteWriteIO }),
+    mutationFn: ({ items, sent, sinActualizar }) => crearGastos({ items, sent, sinActualizar, io: gastoLoteWriteIO }),
     onSuccess: (_resultado, { tenantId }) => {
       void queryClient.invalidateQueries({ queryKey: gastosKeys.all(tenantId) });
     },

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useNavigate } from 'react-router';
 
@@ -27,11 +28,12 @@ import { useCamiones } from '@/features/camiones/use-camiones';
 import { estadoDesdeCliente } from '@/features/clientes/cliente-navegacion';
 import { useMember } from '@/features/member/use-member';
 import { useTenantId } from '@/features/member/use-tenant-id';
+import { invalidarResumen } from '@/features/resumen/invalidar-resumen';
 import { RECIENTES_LIMIT } from '@/features/viajes/constants';
-import { useViajesRecientes } from '@/features/viajes/use-viajes';
+import { useViajeOpcion, useViajesRecientes } from '@/features/viajes/use-viajes';
 import { rutaDelViaje, type DesdeViaje, type DetalleAviso } from '@/features/viajes/viaje-navegacion';
 import { etiquetaDeViaje, opcionesDeViaje, type ViajeOpcion } from '@/features/viajes/viaje-opciones';
-import { mapDataError, RecordNotFoundError } from '@/lib/data-errors';
+import { mapDataError, RecordNotFoundError, UserMessageError } from '@/lib/data-errors';
 import { todayLocal } from '@/lib/dates';
 import { formatMoney } from '@/lib/numbers';
 import { charLength } from '@/lib/text';
@@ -57,7 +59,44 @@ import {
   type GastoAviso,
 } from './constants';
 import { EmpezarDeNuevo } from './empezar-de-nuevo';
-import { claveDeCategoria, nuevoEnvio, reiniciarEnvio, type EnvioDeLaCarga } from './gasto-envio';
+import {
+  bloqueoDeLasIntentadas,
+  cargaDesdeDatos,
+  clavesParaConsultar,
+  datosDelBorrador,
+  huboIntentoDeVarios,
+  type BloqueoDeCategorias,
+} from './gasto-borrador';
+import { anotarIntento, consultarYaGuardados, type Freno } from './gasto-borrador-envio';
+import { AvisoDeOtraVentana } from './gasto-borrador-pantallas';
+import {
+  avisosDeLoQuitado,
+  categoriaDisponible,
+  faltaAlgo,
+  quitarCategorias,
+  referenciasQueFaltan,
+  sumarAvisos,
+  type ReferenciasQueFaltan,
+} from './gasto-borrador-referencias';
+import {
+  GASTO_RECUPERADO,
+  NO_PUDIMOS_REVISAR_CATEGORIAS,
+  NO_PUDIMOS_REVISAR_AL_EMPEZAR,
+  NO_PUDIMOS_REVISAR_EL_VIAJE,
+  NO_SE_ENVIO_REVISA,
+  REINTENTA_O_QUITA_EL_VIAJE,
+  REVISANDO_AL_EMPEZAR,
+  REVISANDO_EL_VIAJE,
+  VIAJE_SIN_REVISAR_OPCION,
+} from './gasto-borrador-textos';
+import {
+  claveDeCategoria,
+  clavesDelEnvio,
+  envioConClaves,
+  nuevoEnvio,
+  reiniciarEnvio,
+  type EnvioDeLaCarga,
+} from './gasto-envio';
 import {
   emptyGastoValues,
   previewPrecioPorLitro,
@@ -116,9 +155,12 @@ import {
   botonGuardarGastos,
   etiquetaMetodoDePago,
 } from './gasto-varios-textos';
-import type { GastoDetalle } from './gastos-api';
+import { buscarGastosPorClaves, type GastoDetalle } from './gastos-api';
 import { searchDelMesDeFecha } from './gastos-filters';
+import { gastosKeys } from './gastos-keys';
+import { useBorradorEnElFormulario, type BorradorEnElFormulario } from './use-borrador-en-el-formulario';
 import { useActualizarGasto, useCrearGasto, useCrearGastos, useEliminarGasto } from './use-gasto-mutations';
+import { useCategorias } from './use-gastos';
 
 /** Los ids base de los campos en el DOM: a dónde va el foco cuando falla la validación. */
 const IDS = {
@@ -136,6 +178,8 @@ const IDS = {
   viaje: 'gasto-viaje',
   pliegue: 'gasto-pliegue', // la región de «Agregar nota o viaje»: SIEMPRE está en la página (oculta mientras está plegada)
   metodo: 'gasto-metodo', // el grupo de 4 botones; la primera opción es `gasto-metodo-0`
+  recuperado: 'gasto-recuperado', // el aviso de un gasto recuperado de un borrador
+  reinicio: 'gasto-reinicio', // en un recuperado, lo que pasa al revisar antes de «Empezar de nuevo»
 } as const;
 
 /**
@@ -195,6 +239,43 @@ const TANQUE_OPTIONS: ReadonlyArray<{ value: TanqueLlenoChoice; label: string }>
 
 type ResultadoGuardado = 'listo' | 'no-encontrado';
 
+/** Un ALTA ya validado y listo para mandar, o cómo mostrar lo que no valida. */
+type AltaPreparada =
+  | { ok: false; mostrar: () => void }
+  | {
+      ok: true;
+      /** Las claves que realmente se van a mandar. */
+      claves: string[];
+      fecha: string;
+      viajeId: string | null;
+      cantidad: number;
+      deVarios: boolean;
+      /** Manda; `true` = la base dijo que ya existía y NO se tocó nada (solo en un gasto recuperado). */
+      mandar: () => Promise<boolean>;
+    };
+
+type AltaLista = Extract<AltaPreparada, { ok: true }>;
+
+/** Cómo terminó el intento de un ALTA que no tiró error. */
+type Desenlace =
+  | Freno
+  | { tipo: 'listo'; alta: AltaLista }
+  /** Se quitó algo que ya no existe: la persona revisa antes de volver a guardar. */
+  | { tipo: 'revisar' }
+  | { tipo: 'invalido'; mostrar: () => void };
+
+/** Lo que el guardado de un recuperado necesita saber de lo último que se dibujó. */
+interface RevisionDelRecuperado {
+  /** Quita lo que ya no existe y lo avisa; `false` = no había nada que quitar. */
+  quitar: () => boolean;
+  categoriasSinConfirmar: boolean;
+  viajeEnRevision: boolean;
+  /** El alta armada con lo que se ve ahora (`null` = no hay qué validar). */
+  preparar: () => AltaPreparada | null;
+}
+
+const errorDelViajeEnRevision = () => new UserMessageError(REVISANDO_EL_VIAJE, { retryable: true });
+
 /** Lo del combustible: solo existe un bloque de Combustible, así que esto es de TODA la carga y se conserva si se cambia de categoría y se vuelve. */
 interface DatosDeCombustible {
   /** El camión elegido EN PANTALLA ('' = no se tocó: vale el precompletado de la decisión, si lo hay). */
@@ -218,6 +299,8 @@ interface GastoFormularioProps {
   desdeViaje?: DesdeViaje | null;
   /** El viaje que llegó preseleccionado por `?viaje=` (ya consultado y existente). Solo en el alta. */
   viajePreseleccionado?: ViajeOpcion | null;
+  /** El borrador del ALTA (ver `GastoNuevo`). Al editar se ignora. */
+  borrador?: BorradorEnElFormulario;
 }
 
 /**
@@ -266,6 +349,16 @@ interface GastoFormularioProps {
  * combustible no se guarda. Al pasar a "Sin viaje" queda elegido el camión del viaje que tenía (B3 de la auditoría de la
  * 5b: va como valor del formulario, así que gana sobre el precompletado). Con varias categorías, al validar va SIEMPRE el camión ya
  * resuelto del bloque de Combustible: sin él, la carga iría sin camión.
+ *
+ * Borrador (solo el ALTA, ver `GastoNuevo` y `src/features/borrador/`): lo escrito se va guardando en el teléfono; justo antes de enviar
+ * se anotan las claves que se mandan. Un gasto RECUPERADO de un borrador queda en modo conservador toda la vida del formulario: antes de
+ * enviar se consulta por TODAS sus claves, nunca se actualiza lo ya guardado y, si algo ya existe, no se manda nada y se avisa. Lo que
+ * ya no existe (categoría, viaje, camión) se quita solo con confirmación (y, si ya hubo un intento, recién después de consultar); las
+ * claves no se pierden mientras viva el formulario. Lo que se manda es lo que se ve: mientras trabaja, los campos quedan apagados y el
+ * alta se arma recién después de revisar; con el viaje todavía en revisión no se manda. «Empezar de nuevo» también consulta antes: si
+ * algo ya está guardado lo dice, si no puede consultar no cambia nada, y si no hay nada reinicia y sigue preguntando por las claves de
+ * antes (sin mandarlas). Si otra ventana tomó el borrador, se avisa en cuanto se nota (durante un envío, al terminar) y desde acá no se
+ * vuelve a enviar.
  */
 export function GastoFormulario({
   categorias,
@@ -273,26 +366,41 @@ export function GastoFormulario({
   volver,
   desdeViaje = null,
   viajePreseleccionado = null,
+  borrador,
 }: GastoFormularioProps) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const tenantId = useTenantId();
   const editando = gasto !== undefined;
+  const delBorrador = editando ? undefined : borrador;
+  // Fijo mientras viva el formulario: de acá salen lo que se muestra, las claves y el modo conservador.
+  const [recuperado] = useState(() => delBorrador?.recuperado ?? null);
 
   // Lo que se escribe, repartido según de quién es: lo de cada categoría (`carga`), lo de toda la carga (fecha y viaje) y lo del
-  // combustible. Los valores de partida son los de siempre (`valuesFromGasto` al editar, `emptyGastoValues` en un alta).
-  const [valoresIniciales] = useState<GastoFormValues>(() =>
-    gasto ? valuesFromGasto(gasto) : emptyGastoValues(todayLocal(), viajePreseleccionado?.id ?? ''),
-  );
-  const [carga, setCarga] = useState<CargaDeGastos>(() =>
-    gasto
+  // combustible. Los valores de partida son los de siempre (`valuesFromGasto` al editar, `emptyGastoValues` en un alta) o, en un gasto
+  // recuperado, los del borrador.
+  const [valoresIniciales] = useState<GastoFormValues>(() => {
+    if (gasto) return valuesFromGasto(gasto);
+    if (recuperado === null) return emptyGastoValues(todayLocal(), viajePreseleccionado?.id ?? '');
+    const { fecha, viajeId, combustible } = recuperado.datos;
+    return { ...emptyGastoValues(fecha, viajeId), ...combustible };
+  });
+  const [carga, setCarga] = useState<CargaDeGastos>(() => {
+    if (recuperado !== null) return cargaDesdeDatos(recuperado.datos);
+    return gasto
       ? cargaConUna(valoresIniciales.categoriaId, {
           monto: valoresIniciales.monto,
           descripcion: valoresIniciales.descripcion,
           metodoPago: valoresIniciales.metodoPago,
         })
-      : CARGA_VACIA,
-  );
+      : CARGA_VACIA;
+  });
   const [fecha, setFecha] = useState(valoresIniciales.fecha);
+  // ¿La persona eligió la fecha o el viaje? Lo que viene puesto de entrada no cuenta como algo escrito (no genera borrador).
+  const [eligio, setEligio] = useState(() => ({
+    fecha: recuperado?.datos.eligioFecha ?? false,
+    viaje: recuperado?.datos.eligioViaje ?? false,
+  }));
   // El pliegue «Agregar nota o viaje» (la nota de cada categoría común y el viaje). `pliegueAbierto` = ya se abrió: con el botón, por un
   // error o porque en algún momento hubo algo adentro (más abajo). Una vez abierto queda abierto, como la fecha.
   const [pliegueAbierto, setPliegueAbierto] = useState(false);
@@ -308,16 +416,22 @@ export function GastoFormulario({
   // abierto queda abierto (aunque se corrija el error o se vuelva a hoy); una fecha que no se entiende arranca abierta (ver
   // `useFechaPlegada`, la misma regla en «Nuevo viaje»).
   const fechaPlegada = useFechaPlegada(valoresIniciales.fecha, errores.compartidos.fecha);
-  // El id del DOM al que llevar el foco, ya resuelto (depende de lo que se ve): se pide con un contador nuevo cada vez.
-  const [focusRequest, setFocusRequest] = useState<{ domId: string; n: number } | null>(null);
+  // El id del DOM al que llevar el foco, ya resuelto (depende de lo que se ve): se pide con un contador nuevo cada vez. Si el
+  // formulario reemplazó a la pregunta del borrador, arranca con el foco (el aviso del recuperado o la primera categoría).
+  const [focusRequest, setFocusRequest] = useState<{ domId: string; n: number } | null>(() =>
+    delBorrador?.enfocarAlAbrir === true ? { domId: recuperado ? IDS.recuperado : `${IDS.categoria}-0`, n: 1 } : null,
+  );
   const [gone, setGone] = useState(false);
+  // Lo que se le avisó a la persona de un gasto recuperado (lo que se quitó porque ya no existe).
+  const [avisos, setAvisos] = useState<readonly string[]>([]);
 
   // Lo ya mandado a la base y las claves de idempotencia del ALTA (la del gasto único y una por categoría), siempre juntos: ver
-  // `gasto-envio.ts`. Se crea la primera vez que hace falta y se REEMPLAZA entero (`reiniciarEnvio`) tras guardar bien y en
-  // "Empezar de nuevo": nunca se vacía una parte sin la otra. Solo se toca en manejadores de eventos, nunca al dibujar.
+  // `gasto-envio.ts`. Se crea la primera vez que hace falta (en un recuperado, con las claves del borrador) y se REEMPLAZA entero
+  // (`reiniciarEnvio`) tras guardar bien y en "Empezar de nuevo": nunca se vacía una parte sin la otra. La clave de cada categoría se
+  // crea al marcarla, así el borrador ya la tiene. Solo se toca en manejadores de eventos y al guardar el borrador, nunca al dibujar.
   const envioRef = useRef<EnvioDeLaCarga | null>(null);
   function envio(): EnvioDeLaCarga {
-    envioRef.current ??= nuevoEnvio();
+    envioRef.current ??= recuperado ? envioConClaves(recuperado.claves) : nuevoEnvio();
     return envioRef.current;
   }
 
@@ -327,10 +441,22 @@ export function GastoFormulario({
   //    se puede CAMBIAR la categoría (desmarcar y marcar otra) y reintentar sin duplicar. Lo que no se puede es sumar una segunda:
   //    pasaría al camino de varios, con otras claves, y el gasto del intento anterior (que pudo guardarse) quedaría escondido.
   //  - 'varias': el intento fue el de varios. Las categorías quedan totalmente fijas.
-  const [bloqueo, setBloqueo] = useState<'una' | 'varias' | null>(null);
+  // En un gasto recuperado sale de las claves ya intentadas que traía el borrador.
+  const [bloqueo, setBloqueo] = useState<BloqueoDeCategorias>(() =>
+    recuperado ? bloqueoDeLasIntentadas(recuperado.claves.porCategoria, recuperado.intentadas) : null,
+  );
   // Además, lo que falló no se arregla reintentando (el intento anterior fue con otras categorías, o uno de los gastos ya guardados
   // ya no está): guardar de nuevo daría lo mismo y la única salida es "Empezar de nuevo".
   const [sinSalida, setSinSalida] = useState(false);
+
+  // «Empezar de nuevo» en un recuperado consulta antes de olvidar nada (ver `revisarYReiniciar`). El ref es el candado: un segundo
+  // toque o un envío forzado pueden entrar antes de que React repinte.
+  const [revisandoReinicio, setRevisandoReinicio] = useState(false);
+  const [falloElReinicio, setFalloElReinicio] = useState(false);
+  const reinicioEnCursoRef = useRef(false);
+  // Las claves que un «Empezar de nuevo» de un recuperado dejó atrás: se siguen CONSULTANDO mientras viva el formulario (un envío viejo
+  // puede llegar tarde) y no se mandan nunca.
+  const clavesDejadasRef = useRef<readonly string[]>([]);
 
   // ¿Sigue montada la pantalla? Si el usuario se va (o se cierra la sesión) mientras la escritura está en
   // vuelo, al llegar la respuesta NO se navega: lo arrastraría a Gastos desde donde esté. La invalidación de
@@ -383,9 +509,13 @@ export function GastoFormulario({
   if (pliegueVisible && !pliegueAbierto) setPliegueAbierto(true);
 
   // Con `run` de una vez: el contexto de errores es el de UN gasto o el de varios (que además sabe de "las categorías de antes").
-  const { run, pending, lento, error, retryable, clearError } = useSubmitFeedback({
+  const { run, release, pending, lento, error, retryable, clearError } = useSubmitFeedback({
     context: varias ? GUARDAR_LOTE_CONTEXT : GUARDAR_GASTO_CONTEXT,
   });
+  // Guardando, o revisando antes de «Empezar de nuevo».
+  const ocupado = pending || revisandoReinicio;
+  // En un recuperado lo que se manda tiene que ser lo que se ve: mientras trabaja, los campos no se pueden tocar.
+  const camposApagados = recuperado !== null && ocupado;
 
   // Viajes que se pueden elegir: los recientes + los que tienen que estar sí o sí (el vinculado al gasto, el preseleccionado
   // y el que se acaba de elegir, para que una actualización de la lista no le saque la opción al valor elegido).
@@ -393,9 +523,14 @@ export function GastoFormulario({
   const [viajeElegido, setViajeElegido] = useState<ViajeOpcion | null>(null);
   const recientes = viajesQuery.data;
   const vinculado = gasto?.viajes ?? null;
+  // El viaje de un gasto recuperado se pide por id: puede no estar entre los recientes, o ya no existir.
+  const idDelViajeRecuperado = recuperado !== null && recuperado.datos.viajeId !== '' ? recuperado.datos.viajeId : null;
+  const viajeDelBorrador = useViajeOpcion(idDelViajeRecuperado);
+  const viajeRecuperado = viajeDelBorrador.data;
   const viajes = useMemo(
-    () => opcionesDeViaje({ recientes: recientes ?? [], fijos: [vinculado, viajePreseleccionado, viajeElegido] }),
-    [recientes, vinculado, viajePreseleccionado, viajeElegido],
+    () =>
+      opcionesDeViaje({ recientes: recientes ?? [], fijos: [vinculado, viajePreseleccionado, viajeElegido, viajeRecuperado] }),
+    [recientes, vinculado, viajePreseleccionado, viajeElegido, viajeRecuperado],
   );
   const today = todayLocal();
   const opcionesViaje = useMemo(
@@ -431,6 +566,22 @@ export function GastoFormulario({
   );
   const viajeElegidoOpcion = viajeId === '' ? null : (viajes.find((viaje) => viaje.id === viajeId) ?? null);
   const camionDelViaje = viajeElegidoOpcion?.camion_id ?? null;
+  // El viaje de un recuperado sigue elegido pero no está en la lista: se está pidiendo, su pedido falló, o ya se sabe que no existe y
+  // todavía no se quitó (con intentos, se quita recién después de consultar).
+  const viajeSinResolver = idDelViajeRecuperado !== null && viajeId === idDelViajeRecuperado && viajeElegidoOpcion === null;
+  // El viaje de un recuperado que todavía se está pidiendo: no está entre las opciones y no se sabe si existe. Así no se puede validar
+  // (daría «Elige un viaje de la lista», y faltaría su camión) ni mandar.
+  const viajeEnRevision = viajeSinResolver && (viajeDelBorrador.isPending || viajeDelBorrador.isFetching);
+  // SOLO para el selector (la validación y el envío siguen mirando `viajes`): sin esta opción se vería «Sin viaje» con el viaje todavía
+  // elegido, y no habría cómo quitarlo.
+  const opcionesDelSelector = viajeSinResolver ? [{ value: viajeId, label: VIAJE_SIN_REVISAR_OPCION }, ...opcionesViaje] : opcionesViaje;
+  // El error del viaje tal como se ve (su único motivo es «no está en la lista»). En el viaje recuperado: si ya llegó, quedó viejo; si se
+  // está volviendo a pedir, no se dice nada; si el pedido falló, se dice eso.
+  let errorDelViaje = errores.compartidos.viajeId;
+  if (errorDelViaje !== undefined && viajeId === idDelViajeRecuperado) {
+    if (!viajeSinResolver || viajeDelBorrador.isPending) errorDelViaje = undefined;
+    else if (viajeDelBorrador.isError) errorDelViaje = REINTENTA_O_QUITA_EL_VIAJE;
+  }
   // El camión activo de la persona (Etapa 5c) precompleta solo una carga NUEVA; `decidirCamion` lo valida contra la lista.
   const decisionCamion =
     fuel && camiones
@@ -455,6 +606,55 @@ export function GastoFormulario({
     setMensajeCamion(mensaje);
   }
 
+  // --- el borrador ---
+
+  // Se guarda el camión que se VE (el precompletado, el único o el del viaje), no solo el elegido a mano.
+  const camionALaVista = fuel && resolucionCamion.ok && resolucionCamion.camionId !== null ? resolucionCamion.camionId : combustible.camionId;
+  const datosParaElBorrador = datosDelBorrador({
+    carga,
+    fecha,
+    eligioFecha: eligio.fecha,
+    viajeId,
+    eligioViaje: eligio.viaje,
+    combustible: { ...combustible, camionId: camionALaVista },
+  });
+  useBorradorEnElFormulario(delBorrador, datosParaElBorrador, () => clavesDelEnvio(envio()));
+
+  // Un gasto recuperado: qué de lo que nombra ya no está. Solo cuenta lo confirmado recién (una lista cargando o con error no quita).
+  const categoriasRevision = useCategorias({ revisar: recuperado !== null });
+  const categoriasConfirmadas =
+    categoriasRevision.isFetchedAfterMount && !categoriasRevision.isError && !categoriasRevision.isFetching;
+  const camionesConfirmados =
+    camionesQuery.isFetchedAfterMount &&
+    !camionesQuery.isError &&
+    !camionesQuery.isFetching &&
+    camionesQuery.data?.truncado === false;
+  const faltan: ReferenciasQueFaltan | null =
+    recuperado === null
+      ? null
+      : referenciasQueFaltan({
+          recuperado: recuperado.datos,
+          actual: { elegidas: carga.elegidas, viajeId, camionId: combustible.camionId },
+          categorias: categoriasConfirmadas ? categorias : null,
+          viajeInexistente: viajeDelBorrador.isSuccess && !viajeDelBorrador.isFetching && viajeRecuperado === null,
+          camiones: camionesConfirmados && decisionCamion !== null && decisionCamion.tipo !== 'del-viaje' ? camiones : null,
+        });
+
+  /** Quita lo que ya no existe y lo avisa. Las claves quedan: la consulta de antes de enviar las sigue incluyendo. */
+  function quitarLoQueFalta(lo: ReferenciasQueFaltan, alEnviar: boolean) {
+    const nuevos = avisosDeLoQuitado(lo, { categorias, carga, categoriasFijas: bloqueo === 'varias' });
+    if (alEnviar) nuevos.push(NO_SE_ENVIO_REVISA);
+    setCarga((previa) => quitarCategorias(previa, lo.categorias));
+    if (lo.viaje) setViajeId('');
+    if (lo.camion) setCombustible((previo) => ({ ...previo, camionId: '' }));
+    setErrores(SIN_ERRORES);
+    setAvisos((previos) => sumarAvisos(previos, nuevos));
+  }
+
+  // Sin ningún intento de guardar, se quita apenas se confirma (ajuste de estado durante el dibujo: al aplicarlo deja de faltar). Con un
+  // intento no se toca nada hasta haber consultado: lo hace el guardado.
+  if (faltan !== null && faltaAlgo(faltan) && bloqueo === null && !pending) quitarLoQueFalta(faltan, false);
+
   const opcionesCategoria = categoriasParaElegir(categorias, gasto?.categoria_id).map((categoria) => ({
     value: categoria.id,
     label: nombreParaMostrar(categoria),
@@ -473,6 +673,17 @@ export function GastoFormulario({
   function pedirFoco(domId: string) {
     setFocusRequest((previous) => ({ domId, n: (previous?.n ?? 0) + 1 }));
   }
+
+  // Al apagarse los campos de un recuperado, el navegador le puede quitar el foco al que lo tenía (p. ej. al enviar con Enter): si el
+  // intento termina y el formulario sigue, vuelve ahí. Va DESPUÉS del efecto del foco a un error, que gana.
+  const camposRef = useRef<HTMLFieldSetElement>(null);
+  const focoAlEnviarRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (camposApagados) return;
+    const anterior = focoAlEnviarRef.current;
+    focoAlEnviarRef.current = null;
+    if (anterior !== null && document.activeElement === document.body) anterior.focus({ preventScroll: true });
+  }, [camposApagados]);
 
   // --- lo que se escribe ---
 
@@ -494,6 +705,8 @@ export function GastoFormulario({
 
   function handleFechaChange(valor: string) {
     setFecha(valor);
+    // Volver a la que venía puesta es no haber elegido (salvo que ya se hubiera elegido en el borrador recuperado).
+    setEligio((previo) => ({ ...previo, fecha: recuperado?.datos.eligioFecha === true || valor !== valoresIniciales.fecha }));
     setErrores((previos) => sinErrorCompartido(previos, 'fecha'));
   }
 
@@ -505,6 +718,7 @@ export function GastoFormulario({
 
   function handleViajeChange(id: string) {
     setViajeId(id);
+    setEligio((previo) => ({ ...previo, viaje: recuperado?.datos.eligioViaje === true || id !== valoresIniciales.viajeId }));
     setErrores((previos) => sinErrorCompartido(previos, 'viajeId'));
     setViajeElegido(viajes.find((viaje) => viaje.id === id) ?? null);
     // Se deja el viaje que tenía camión: el camión queda elegido (editable), con el valor que tenía.
@@ -515,9 +729,11 @@ export function GastoFormulario({
   // "descripción obligatoria" solo vale para "Gastos varios"; si la nueva también la exige, se vuelve a validar al guardar).
   function handleCategoriaToggle(categoriaId: string) {
     // Las casillas ya vienen apagadas en estos casos; esto es por si algo llegara hasta acá igual (defensa en profundidad).
-    if (pending || bloqueo === 'varias') return;
+    if (ocupado || bloqueo === 'varias') return;
     // Tras un intento de UN gasto se puede cambiar la categoría, pero no llegar a 2 o más marcadas.
     if (bloqueo === 'una' && !carga.elegidas.includes(categoriaId) && carga.elegidas.length >= 1) return;
+    // La clave de esa categoría nace al marcarla: así el borrador ya la tiene antes de cualquier envío.
+    if (!carga.elegidas.includes(categoriaId)) claveDeCategoria(envio(), categoriaId);
     setCarga((previa) => alternarCategoria(previa, categoriaId));
     setErrores((previos) => sinErroresDeBloques(sinErrorDeCategoria(previos), [categoriaId, SIN_CATEGORIA]));
   }
@@ -548,10 +764,14 @@ export function GastoFormulario({
     if (puesto) pedirFoco(idDelPuesto(puesto, disposicion === 'varias', decisionCamion));
   }
 
-  /** Tras guardar bien: UN solo reinicio (lo mandado y las claves, juntos) y recién ahí se navega. */
-  function terminarBien(fechaDeLaCarga: string, cantidadGuardada: number) {
+  /**
+   * Tras guardar bien: UN solo reinicio (lo mandado y las claves, juntos) y recién ahí se navega. `viajeGuardado` es el viaje con el que
+   * quedó: un gasto recuperado puede ser de otro viaje (o de ninguno) que el que se estaba mirando, y entonces no se vuelve a ese
+   * detalle (ahí no se vería) sino a la lista.
+   */
+  function terminarBien(fechaDeLaCarga: string, cantidadGuardada: number, viajeGuardado: string | null) {
     envioRef.current = reiniciarEnvio();
-    if (desdeViaje) {
+    if (desdeViaje && (recuperado === null || viajeGuardado?.toLowerCase() === desdeViaje.id)) {
       // Se abrió desde el detalle de un viaje: se vuelve a ESE viaje. La ruta se arma acá con un uuid ya validado.
       navigate(rutaDelViaje(desdeViaje.id), {
         replace: true,
@@ -575,11 +795,13 @@ export function GastoFormulario({
     });
   }
 
-  /** Varios gastos de una vez (alta con 2 o más categorías): UN solo pedido, una clave por categoría. */
-  async function guardarVarios() {
-    // La pantalla no deja llegar acá sin 2 a `MAX_GASTOS_POR_CARGA` categorías distintas (el grupo se apaga en el tope y cada
-    // categoría se marca una vez): `validateLoteDeGastos` lo rechazaría con una excepción.
-    if (categoriasElegidas.length < 2 || categoriasElegidas.length > MAX_GASTOS_POR_CARGA) return;
+  /**
+   * Varios gastos de una vez (alta con 2 o más categorías): UN solo pedido, una clave por categoría. `null` = no hay qué validar: la
+   * pantalla no deja llegar acá sin 2 a `MAX_GASTOS_POR_CARGA` categorías distintas (el grupo se apaga en el tope y cada categoría se
+   * marca una vez) y `validateLoteDeGastos` lo rechazaría con una excepción.
+   */
+  function prepararVarios(): AltaPreparada | null {
+    if (categoriasElegidas.length < 2 || categoriasElegidas.length > MAX_GASTOS_POR_CARGA) return null;
 
     const bloques: BloqueDeGasto[] = categoriasElegidas.map((categoria) => {
       const bloque = bloqueDe(carga, categoria.id);
@@ -597,50 +819,224 @@ export function GastoFormulario({
     });
     const validacion = validateLoteDeGastos({ fecha, viajeId }, bloques, { categorias, today: todayLocal(), viajes });
     if (!validacion.ok) {
-      mostrarErrores(erroresDelLote(validacion), 'varias', categoriasElegidas.map((categoria) => categoria.id));
-      return;
+      const claves = categoriasElegidas.map((categoria) => categoria.id);
+      return { ok: false, mostrar: () => mostrarErrores(erroresDelLote(validacion), 'varias', claves) };
     }
-    setErrores(SIN_ERRORES);
 
     const envioActual = envio();
     const items: GastoParaGuardar[] = validacion.gastos.map(({ categoriaId, columns }) => ({
       columns,
       clientRef: claveDeCategoria(envioActual, categoriaId),
     }));
+    return {
+      ok: true,
+      claves: items.map((item) => item.clientRef),
+      fecha: items[0]!.columns.fecha,
+      viajeId: items[0]!.columns.viaje_id,
+      cantidad: items.length,
+      deVarios: true,
+      mandar: async () => {
+        const resultado = await crearVarios.mutateAsync({
+          tenantId,
+          items,
+          sent: envioActual.sent,
+          sinActualizar: recuperado !== null,
+        });
+        return resultado === 'ya-existian';
+      },
+    };
+  }
 
-    const intento = { empezo: false, sinSalida: false };
-    const result = await run<ResultadoGuardado>(async () => {
+  /** UN solo gasto nuevo (con una categoría o ninguna). */
+  function prepararUno(): AltaPreparada {
+    const values: GastoFormValues = { categoriaId: claveUnica, ...bloqueDe(carga, claveUnica), fecha, viajeId, ...combustible };
+    const validation = validateGastoForm(values, { categorias, today: todayLocal(), viajes, camion: resolucionCamion });
+    if (!validation.ok) {
+      return { ok: false, mostrar: () => mostrarErrores(erroresDeUnGasto(claveUnica, validation.errors), 'una', [claveUnica]) };
+    }
+    const { columns } = validation;
+
+    const envioActual = envio();
+    // Si ya se intentaron guardar varios y quedó una sola categoría (se quitó una que ya no existe), esta sigue con SU clave: con la
+    // del gasto único, el intento anterior que llegara tarde la repetiría.
+    const deAntes = delBorrador !== undefined && huboIntentoDeVarios(envioActual.porCategoria, delBorrador.escritor.intentadas());
+    const clientRef = deAntes ? claveDeCategoria(envioActual, claveUnica) : envioActual.clave;
+    return {
+      ok: true,
+      claves: [clientRef],
+      fecha: columns.fecha,
+      viajeId: columns.viaje_id,
+      cantidad: 1,
+      deVarios: false,
+      mandar: async () => {
+        // `crearGasto` trata "ya estaba guardado" (23505 del client_ref) como éxito, salvo en un gasto recuperado.
+        const resultado = await crear.mutateAsync({
+          tenantId,
+          columns,
+          clientRef,
+          sent: envioActual.sent,
+          sinActualizar: recuperado !== null,
+        });
+        return resultado === 'ya-existia';
+      },
+    };
+  }
+
+  /** El alta de lo que hay en pantalla: de varios gastos o de uno. */
+  function prepararElAlta(): AltaPreparada | null {
+    return varias ? prepararVarios() : prepararUno();
+  }
+
+  // Lo último que se dibujó, para el guardado de un recuperado: mientras consulta, las listas (o el viaje) pueden haber llegado.
+  const revisionRef = useRef<RevisionDelRecuperado>({
+    quitar: () => false,
+    categoriasSinConfirmar: false,
+    viajeEnRevision: false,
+    preparar: () => null,
+  });
+  useLayoutEffect(() => {
+    revisionRef.current = {
+      quitar: () => {
+        if (faltan === null || !faltaAlgo(faltan)) return false;
+        quitarLoQueFalta(faltan, true);
+        return true;
+      },
+      categoriasSinConfirmar: carga.elegidas.some((id) => !categoriaDisponible(categorias, id)),
+      viajeEnRevision,
+      preparar: prepararElAlta,
+    };
+  });
+
+  /** Por qué claves se pregunta: las de ahora, las intentadas y las que dejó atrás un «Empezar de nuevo» de un recuperado. */
+  function clavesPorConsultar(): string[] {
+    const anteriores = [...(delBorrador?.escritor.intentadas() ?? []), ...clavesDejadasRef.current];
+    return clavesParaConsultar(clavesDelEnvio(envio()), anteriores);
+  }
+
+  /** ¿Alguna de las claves de este gasto ya tiene algo guardado? (solo lectura; si no se puede consultar, tira y no se envía). */
+  async function consultarClaves(claves: readonly string[] = clavesPorConsultar()): Promise<Freno | null> {
+    const freno = await consultarYaGuardados(claves, buscarGastosPorClaves);
+    if (freno) {
+      // Está guardado y la lista puede no saberlo (la respuesta se había perdido).
+      void queryClient.invalidateQueries({ queryKey: gastosKeys.all(tenantId) });
+      invalidarResumen(queryClient, tenantId);
+    }
+    return freno;
+  }
+
+  /** Lo obligatorio de un gasto RECUPERADO antes de enviar: consultar por todas sus claves y revisar lo que ya no existe. */
+  async function revisarRecuperado(): Promise<Desenlace | null> {
+    const freno = await consultarClaves();
+    if (freno) return freno;
+    if (revisionRef.current.quitar()) return { tipo: 'revisar' };
+    if (revisionRef.current.categoriasSinConfirmar) {
+      // Una categoría que no se ve disponible y no se pudo confirmar: mandar así podría perder un gasto sin avisar.
+      void categoriasRevision.refetch();
+      throw new UserMessageError(NO_PUDIMOS_REVISAR_CATEGORIAS, { retryable: true });
+    }
+    if (revisionRef.current.viajeEnRevision) throw errorDelViajeEnRevision();
+    return null;
+  }
+
+  /** No se mandó nada y se cuenta en otra pantalla: ya estaba guardado, o desde este formulario ya no se puede seguir. */
+  function resolver(freno: Freno) {
+    delBorrador?.alResolver(
+      freno.tipo === 'ya-estaba'
+        ? { tipo: 'ya-estaba', datos: datosParaElBorrador, fecha: freno.fecha ?? datosParaElBorrador.fecha }
+        : freno,
+    );
+  }
+
+  /** El ALTA: validar, (en un recuperado) revisar, anotar el intento y recién ahí mandar. */
+  async function guardarAlta() {
+    // Un recuperado sin intentos con el viaje todavía en revisión: ni se valida contra una lista incompleta ni se manda.
+    if (recuperado !== null && bloqueo === null && viajeEnRevision) {
+      await run(() => Promise.reject(errorDelViajeEnRevision()));
+      return;
+    }
+    const preparada = prepararElAlta();
+    // Lo que no valida se muestra en el acto. La excepción es un recuperado CON intentos: primero consulta, porque puede estar ya
+    // guardado, o lo que falla puede ser algo que ya no existe (y solo se quita después de consultar).
+    if (recuperado === null || bloqueo === null) {
+      if (preparada === null) {
+        if (recuperado === null) return;
+      } else if (!preparada.ok) {
+        preparada.mostrar();
+        return;
+      }
+    }
+    if (preparada?.ok) setErrores(SIN_ERRORES);
+
+    const intento = { empezo: false, deVarios: false, sinSalida: false };
+    const result = await run<Desenlace>(async () => {
+      let alta = preparada;
+      if (recuperado !== null) {
+        const frenado = await revisarRecuperado();
+        if (frenado) return frenado;
+        // Se manda lo que se ve AHORA: mientras se revisaba pudieron llegar las listas o el viaje.
+        alta = revisionRef.current.preparar();
+      }
+      if (alta === null) return { tipo: 'revisar' };
+      if (!alta.ok) return { tipo: 'invalido', mostrar: alta.mostrar };
+      setErrores(SIN_ERRORES);
+      if (delBorrador) {
+        // Justo antes de mandar: el borrador anota lo que se intenta. Si ya no es de esta ventana, no se manda.
+        const freno = await anotarIntento({
+          escritor: delBorrador.escritor,
+          claves: alta.claves,
+          yaConsultado: recuperado !== null,
+          hayBorradorGuardado: delBorrador.hayBorradorGuardado,
+          consultar: consultarClaves,
+        });
+        if (freno) return freno;
+      }
       intento.empezo = true;
+      intento.deVarios = alta.deVarios;
       try {
-        await crearVarios.mutateAsync({ tenantId, items, sent: envioActual.sent });
+        if (await alta.mandar()) return { tipo: 'ya-estaba', fecha: null };
       } catch (failure) {
         // Lo que no se arregla reintentando: el intento anterior fue con otras categorías, o uno de los gastos ya guardados ya no está.
-        if (failure instanceof LoteDeGastosDistintoError || failure instanceof RecordNotFoundError) intento.sinSalida = true;
+        if (alta.deVarios && (failure instanceof LoteDeGastosDistintoError || failure instanceof RecordNotFoundError)) {
+          intento.sinSalida = true;
+        }
         throw failure;
       }
-      return 'listo';
+      // Guardado confirmado: el borrador se quita ACÁ, aunque la persona ya no esté en la pantalla.
+      delBorrador?.escritor.exito();
+      return { tipo: 'listo', alta };
     });
 
     if (!result.ok) {
       // El intento empezó y no terminó bien (el error ya se muestra en la SubmitBar, sin tocar los campos). Con 'varias' las categorías
       // quedan totalmente fijas; con 'una' se puede cambiar la categoría (desmarcar la actual y marcar otra) pero no sumar otra.
-      if (intento.empezo) setBloqueo('varias');
+      if (intento.empezo) setBloqueo((previo) => (intento.deVarios || previo === 'varias' ? 'varias' : 'una'));
       if (intento.sinSalida) setSinSalida(true);
       return;
     }
     if (!mountedRef.current) return; // se fue de la pantalla mientras guardaba: no arrastrarlo a la lista
-    terminarBien(validacion.gastos[0]!.columns.fecha, validacion.gastos.length);
+
+    const desenlace = result.data;
+    switch (desenlace.tipo) {
+      case 'listo':
+        terminarBien(desenlace.alta.fecha, desenlace.alta.cantidad, desenlace.alta.viajeId);
+        return;
+      case 'invalido':
+        release();
+        desenlace.mostrar();
+        return;
+      case 'revisar':
+        release();
+        pedirFoco(IDS.recuperado);
+        return;
+      case 'ya-estaba':
+      case 'salida':
+        resolver(desenlace);
+        return;
+    }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (varias) {
-      await guardarVarios();
-      return;
-    }
-
-    // UN solo gasto (la edición, o un alta con una categoría o ninguna): el camino de siempre.
+  /** La edición de un gasto (nunca toca el borrador del alta). */
+  async function guardarEdicion(editado: GastoDetalle) {
     const values: GastoFormValues = { categoriaId: claveUnica, ...bloqueDe(carga, claveUnica), fecha, viajeId, ...combustible };
     const validation = validateGastoForm(values, { categorias, today: todayLocal(), viajes, camion: resolucionCamion });
     if (!validation.ok) {
@@ -650,57 +1046,102 @@ export function GastoFormulario({
     setErrores(SIN_ERRORES);
     const { columns } = validation;
 
-    const envioActual = envio();
-    const intento = { empezo: false };
     const result = await run<ResultadoGuardado>(async () => {
-      if (gasto) {
-        try {
-          await actualizar.mutateAsync({ tenantId, id: gasto.id, changes: columns });
-        } catch (failure) {
-          // 0 filas: el gasto ya no existe. No es un error que se arregle reintentando.
-          if (failure instanceof RecordNotFoundError) return 'no-encontrado';
-          throw failure;
-        }
-        return 'listo';
+      try {
+        await actualizar.mutateAsync({ tenantId, id: editado.id, changes: columns });
+      } catch (failure) {
+        // 0 filas: el gasto ya no existe. No es un error que se arregle reintentando.
+        if (failure instanceof RecordNotFoundError) return 'no-encontrado';
+        throw failure;
       }
-      intento.empezo = true;
-      // `crearGasto` trata "ya estaba guardado" (23505 del client_ref) como éxito.
-      await crear.mutateAsync({ tenantId, columns, clientRef: envioActual.clave, sent: envioActual.sent });
       return 'listo';
     });
 
-    if (!result.ok) {
-      // El intento empezó y no terminó bien (el error ya se muestra en la SubmitBar, sin tocar los campos). Con 'varias' las categorías
-      // quedan totalmente fijas; con 'una' se puede cambiar la categoría (desmarcar la actual y marcar otra) pero no sumar otra.
-      if (intento.empezo) setBloqueo('una');
-      return;
-    }
+    if (!result.ok) return;
     if (!mountedRef.current) return; // se fue de la pantalla mientras guardaba: no arrastrarlo a la lista
     if (result.data === 'no-encontrado') {
       setGone(true);
       return;
     }
-
-    if (editando) {
-      if (desdeViaje) {
-        // Se abrió desde el detalle de un viaje: se vuelve a ESE viaje. La ruta se arma acá con un uuid ya validado.
-        navigate(rutaDelViaje(desdeViaje.id), {
-          replace: true,
-          state: { aviso: 'gasto-guardado' satisfies DetalleAviso, volver: desdeViaje.volver, ...estadoDesdeCliente(desdeViaje.cliente) },
-        });
-        return;
-      }
-      // A la lista del mes del gasto (si es de otro mes, así se ve que quedó guardado).
-      navigate(`/gastos${searchDelMesDeFecha(columns.fecha)}`, { replace: true, state: { aviso: 'guardado' satisfies GastoAviso } });
+    if (desdeViaje) {
+      // Se abrió desde el detalle de un viaje: se vuelve a ESE viaje. La ruta se arma acá con un uuid ya validado.
+      navigate(rutaDelViaje(desdeViaje.id), {
+        replace: true,
+        state: { aviso: 'gasto-guardado' satisfies DetalleAviso, volver: desdeViaje.volver, ...estadoDesdeCliente(desdeViaje.cliente) },
+      });
       return;
     }
-    terminarBien(columns.fecha, 1);
+    // A la lista del mes del gasto (si es de otro mes, así se ve que quedó guardado).
+    navigate(`/gastos${searchDelMesDeFecha(columns.fecha)}`, { replace: true, state: { aviso: 'guardado' satisfies GastoAviso } });
   }
 
-  /** «Empezar de nuevo»: UN solo reinicio (lo mandado y las claves, juntos); las categorías se pueden volver a elegir y lo escrito se conserva. */
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (reinicioEnCursoRef.current) return; // «Empezar de nuevo» está revisando: no se guarda
+    setFalloElReinicio(false);
+    // Solo importa en un recuperado (los demás no envuelven los campos): ver el efecto del foco.
+    if (!pending) {
+      const enfocado = document.activeElement;
+      focoAlEnviarRef.current = enfocado instanceof HTMLElement && camposRef.current?.contains(enfocado) === true ? enfocado : null;
+    }
+    if (gasto) await guardarEdicion(gasto);
+    else await guardarAlta();
+  }
+
+  /**
+   * «Empezar de nuevo» (el botón ya avisó que revise la lista). En un gasto nuevo se reinicia en el acto; en uno recuperado primero se
+   * consulta, porque lo que se está por dejar atrás pudo haberse guardado.
+   */
   function empezarDeNuevo() {
-    if (pending) return; // el botón ya está apagado mientras guarda; esto es por si algo llegara hasta acá igual
-    envioRef.current = reiniciarEnvio();
+    // El botón ya está apagado mientras trabaja; esto es por si algo llegara hasta acá igual.
+    if (pending || reinicioEnCursoRef.current) return;
+    if (recuperado === null) reiniciarLaCarga();
+    else void revisarYReiniciar();
+  }
+
+  /**
+   * El reinicio de un recuperado. Si algo ya está guardado, se dice y no se reinicia; si no se pudo consultar, no se cambia nada; si no
+   * hay nada, se reinicia y las claves de antes se siguen consultando. Mientras tanto no se guarda, y si la persona se va no se hace nada.
+   */
+  async function revisarYReiniciar() {
+    reinicioEnCursoRef.current = true;
+    setRevisandoReinicio(true);
+    setFalloElReinicio(false);
+    clearError(); // el «Reintentar» de un guardado anterior dispararía «Guardar»
+    pedirFoco(IDS.reinicio); // el botón que se tocó ya no está
+    const claves = clavesPorConsultar();
+    let freno: Freno | null = null;
+    let fallo = false;
+    try {
+      freno = await consultarClaves(claves);
+    } catch {
+      fallo = true;
+    }
+    if (!mountedRef.current) return; // se fue de la pantalla: no se toca nada
+    if (freno) {
+      resolver(freno); // el candado queda puesto: este formulario se va
+      return;
+    }
+    reinicioEnCursoRef.current = false;
+    setRevisandoReinicio(false);
+    if (fallo) {
+      setFalloElReinicio(true);
+      pedirFoco(IDS.reinicio);
+      return;
+    }
+    clavesDejadasRef.current = claves;
+    reiniciarLaCarga();
+  }
+
+  /**
+   * UN solo reinicio (lo mandado y las claves, juntos); las categorías se pueden volver a elegir y lo escrito se conserva. El borrador
+   * olvida los intentos y guarda las claves nuevas. Un gasto recuperado sigue en modo conservador.
+   */
+  function reiniciarLaCarga() {
+    const nuevo = reiniciarEnvio();
+    for (const categoriaId of carga.elegidas) claveDeCategoria(nuevo, categoriaId);
+    envioRef.current = nuevo;
+    delBorrador?.escritor.empezarDeNuevo();
     setBloqueo(null);
     setSinSalida(false);
     clearError();
@@ -886,7 +1327,7 @@ export function GastoFormulario({
         label="Viaje"
         optional
         placeholder="Sin viaje"
-        options={opcionesViaje}
+        options={opcionesDelSelector}
         value={viajeId}
         onChange={handleViajeChange}
         hint={
@@ -896,7 +1337,7 @@ export function GastoFormulario({
               ? `Se muestran los ${RECIENTES_LIMIT} viajes más recientes.`
               : undefined
         }
-        error={errores.compartidos.viajeId}
+        error={errorDelViaje}
       />
       {/* Solo si NO hay lista: un refresco fallido con la lista ya cargada no molesta. No bloquea el guardado. */}
       {viajesQuery.isError && recientes === undefined ? (
@@ -904,6 +1345,14 @@ export function GastoFormulario({
           message={`No pudimos cargar los viajes. ${mapDataError(viajesQuery.error)}`}
           onRetry={() => void viajesQuery.refetch()}
           retrying={viajesQuery.isFetching}
+        />
+      ) : null}
+      {/* El viaje recuperado de un borrador que no se pudo revisar (y no está en la lista): no se quita, se puede reintentar. */}
+      {viajeDelBorrador.isError && viajeSinResolver ? (
+        <InlineError
+          message={`${NO_PUDIMOS_REVISAR_EL_VIAJE} ${mapDataError(viajeDelBorrador.error)}`}
+          onRetry={() => void viajeDelBorrador.refetch()}
+          retrying={viajeDelBorrador.isFetching}
         />
       ) : null}
     </div>
@@ -976,50 +1425,83 @@ export function GastoFormulario({
     />
   );
 
+  // Todo lo que se completa; la barra de guardado y «Empezar de nuevo» quedan aparte.
+  const campos = (
+    <>
+      {grupoDeCategorias}
+
+      {varias ? (
+        <>
+          {/* Un bloque por categoría marcada, en el orden de la lista de categorías. */}
+          {categoriasElegidas.map((categoria) => {
+            const ids = idsDelBloque(categoria.id);
+            return (
+              <div key={categoria.id} role="group" aria-labelledby={ids.titulo} className="space-y-5 border-t border-border pt-5">
+                <h2 id={ids.titulo} className="break-words text-lg font-semibold">
+                  {nombreParaMostrar(categoria)}
+                </h2>
+                {camposDelBloque(categoria.id, categoria, true)}
+              </div>
+            );
+          })}
+
+          {/* El método de pago es de cada gasto: uno por categoría, juntos, ANTES de la fecha y el viaje. */}
+          <div role="group" aria-labelledby="gasto-metodos-titulo" className="space-y-5 border-t border-border pt-5">
+            <h2 id="gasto-metodos-titulo" className="text-lg font-semibold">
+              {TITULO_COMO_PAGASTE}
+            </h2>
+            {categoriasElegidas.map((categoria) => (
+              <div key={categoria.id}>{campoMetodoDePago(categoria.id, etiquetaMetodoDePago(nombreParaMostrar(categoria)), true)}</div>
+            ))}
+          </div>
+
+          {/* La fecha y el viaje son uno solo para todos los gastos. El viaje y las notas de las categorías (menos «Gastos varios», que
+              tiene su pregunta arriba) van todos en UN solo pliegue, después de la fecha. */}
+          <div className="space-y-5 border-t border-border pt-5">
+            {campoFecha}
+            {pliegue}
+          </div>
+        </>
+      ) : (
+        <>
+          {camposDelBloque(claveUnica, categoriaUnica, false)}
+          {campoMetodoDePago(claveUnica, LEYENDA_COMO_PAGASTE, false)}
+          {campoFecha}
+          {pliegue}
+        </>
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-8">
       <form onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-5">
-        {grupoDeCategorias}
+        {/* Durante un envío no se muestra: ese envío todavía puede terminar guardando. Si el formulario sigue, aparece al terminar. */}
+        {delBorrador?.perdido === true && !pending ? <AvisoDeOtraVentana onReabrir={delBorrador.onReabrir} /> : null}
 
-        {varias ? (
-          <>
-            {/* Un bloque por categoría marcada, en el orden de la lista de categorías. */}
-            {categoriasElegidas.map((categoria) => {
-              const ids = idsDelBloque(categoria.id);
-              return (
-                <div key={categoria.id} role="group" aria-labelledby={ids.titulo} className="space-y-5 border-t border-border pt-5">
-                  <h2 id={ids.titulo} className="break-words text-lg font-semibold">
-                    {nombreParaMostrar(categoria)}
-                  </h2>
-                  {camposDelBloque(categoria.id, categoria, true)}
-                </div>
-              );
-            })}
+        {/* Un gasto recuperado de un borrador: se dice, junto con lo que hubo que quitar. Recibe el foco al abrirse y si al guardar
+            se quitó algo. */}
+        {recuperado !== null ? (
+          <div
+            id={IDS.recuperado}
+            tabIndex={-1}
+            role="status"
+            className="space-y-2 rounded-lg border border-border bg-muted/40 p-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <p className="font-medium">{GASTO_RECUPERADO}</p>
+            {avisos.map((aviso) => (
+              <p key={aviso}>{aviso}</p>
+            ))}
+          </div>
+        ) : null}
 
-            {/* El método de pago es de cada gasto: uno por categoría, juntos, ANTES de la fecha y el viaje. */}
-            <div role="group" aria-labelledby="gasto-metodos-titulo" className="space-y-5 border-t border-border pt-5">
-              <h2 id="gasto-metodos-titulo" className="text-lg font-semibold">
-                {TITULO_COMO_PAGASTE}
-              </h2>
-              {categoriasElegidas.map((categoria) => (
-                <div key={categoria.id}>{campoMetodoDePago(categoria.id, etiquetaMetodoDePago(nombreParaMostrar(categoria)), true)}</div>
-              ))}
-            </div>
-
-            {/* La fecha y el viaje son uno solo para todos los gastos. El viaje y las notas de las categorías (menos «Gastos varios», que
-                tiene su pregunta arriba) van todos en UN solo pliegue, después de la fecha. */}
-            <div className="space-y-5 border-t border-border pt-5">
-              {campoFecha}
-              {pliegue}
-            </div>
-          </>
+        {/* Solo un recuperado envuelve los campos, para apagarlos mientras trabaja; `min-w-0`: un `fieldset` no se achica solo. */}
+        {recuperado === null ? (
+          campos
         ) : (
-          <>
-            {camposDelBloque(claveUnica, categoriaUnica, false)}
-            {campoMetodoDePago(claveUnica, LEYENDA_COMO_PAGASTE, false)}
-            {campoFecha}
-            {pliegue}
-          </>
+          <fieldset ref={camposRef} disabled={camposApagados} className="min-w-0 space-y-5">
+            {campos}
+          </fieldset>
         )}
 
         {/* Avisa a lectores de pantalla que aparecieron los campos de combustible. */}
@@ -1032,7 +1514,29 @@ export function GastoFormulario({
           {editando ? '' : anuncioDeGastos(categoriasElegidas.map((categoria) => nombreParaMostrar(categoria)))}
         </p>
 
-        {!editando && bloqueo !== null ? <EmpezarDeNuevo onConfirmar={empezarDeNuevo} deshabilitado={pending} /> : null}
+        {!editando && bloqueo !== null ? (
+          <>
+            {/* La revisión de un recuperado antes de «Empezar de nuevo». Va aquí y no en la barra de guardado: su «Reintentar»
+                guardaría. */}
+            {recuperado !== null ? (
+              <div
+                id={IDS.reinicio}
+                tabIndex={-1}
+                className={
+                  revisandoReinicio || falloElReinicio
+                    ? 'rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+                    : 'sr-only'
+                }
+              >
+                <p role="status" className={revisandoReinicio ? 'text-base font-medium' : 'sr-only'}>
+                  {revisandoReinicio ? REVISANDO_AL_EMPEZAR : ''}
+                </p>
+                {falloElReinicio ? <InlineError message={NO_PUDIMOS_REVISAR_AL_EMPEZAR} /> : null}
+              </div>
+            ) : null}
+            <EmpezarDeNuevo onConfirmar={empezarDeNuevo} deshabilitado={ocupado} />
+          </>
+        ) : null}
 
         <SubmitBar
           pending={pending}
@@ -1040,7 +1544,7 @@ export function GastoFormulario({
           error={error}
           retryable={retryable}
           label={varias ? botonGuardarGastos(cantidad) : 'Guardar gasto'}
-          disabled={sinSalida}
+          disabled={sinSalida || revisandoReinicio}
         />
       </form>
 

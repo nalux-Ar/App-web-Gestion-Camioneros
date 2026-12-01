@@ -13,13 +13,18 @@ import type { Candidatos } from './sumar-gastos';
  * sesión corta el pedido de verdad.
  */
 
-/** Categorías (globales + propias). Cambian poco: frescas 10 minutos. */
-export function useCategorias() {
+/**
+ * Categorías (globales + propias). Cambian poco: frescas 10 minutos. `revisar: true` las vuelve a pedir al montar (para confirmar
+ * que lo que nombra un gasto recuperado sigue existiendo); `revisar: false` no pide nada por su cuenta.
+ */
+export function useCategorias({ revisar }: { revisar?: boolean } = {}) {
   const tenantId = useTenantId();
   return useQuery({
     queryKey: gastosKeys.categorias(tenantId),
     queryFn: ({ signal }) => fetchCategorias(signal),
-    staleTime: CATEGORIAS_STALE_TIME_MS,
+    staleTime: revisar === true ? 0 : CATEGORIAS_STALE_TIME_MS,
+    refetchOnMount: revisar === true ? 'always' : true,
+    enabled: revisar !== false,
   });
 }
 

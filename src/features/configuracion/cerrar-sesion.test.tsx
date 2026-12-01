@@ -79,7 +79,7 @@ afterEach(async () => {
 describe('«Cerrar sesión»: los textos', () => {
   it('son exactamente los pedidos, en español de «tú»', () => {
     expect(BOTON_CERRAR_SESION).toBe('Cerrar sesión');
-    expect(PREGUNTA_CERRAR_SESION).toBe('¿Cerrar sesión? Para volver a entrar necesitas tu correo y tu contraseña.');
+    expect(PREGUNTA_CERRAR_SESION).toBe('¿Cerrar sesión? Se pierde lo que no guardaste. Para volver a entrar necesitas tu correo y tu contraseña.');
     expect(CONFIRMAR_CERRAR_SESION).toBe('Sí, cerrar');
     expect(CANCELAR_CERRAR_SESION).toBe('No');
     expect(CERRANDO_SESION).toBe('Cerrando sesión…');
@@ -107,7 +107,7 @@ describe('«Cerrar sesión»: el primer toque NO cierra', () => {
     await montar();
     await pedirConfirmacion();
     expect(signOut).not.toHaveBeenCalled();
-    expect(textoVisible()).toContain('¿Cerrar sesión? Para volver a entrar necesitas tu correo y tu contraseña.');
+    expect(textoVisible()).toContain('¿Cerrar sesión? Se pierde lo que no guardaste. Para volver a entrar necesitas tu correo y tu contraseña.');
     expect(botones().map((b) => b.textContent?.trim())).toEqual(['Sí, cerrar', 'No']);
     for (const boton of botones()) {
       expect(boton.type).toBe('button');

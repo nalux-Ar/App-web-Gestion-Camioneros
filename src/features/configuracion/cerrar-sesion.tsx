@@ -7,7 +7,9 @@ import { Spinner } from '@/components/shared/spinner';
 import { useAuth } from '@/features/auth/use-auth';
 
 export const BOTON_CERRAR_SESION = 'Cerrar sesión';
-export const PREGUNTA_CERRAR_SESION = '¿Cerrar sesión? Para volver a entrar necesitas tu correo y tu contraseña.';
+/** Cerrar sesión borra lo escrito y sin guardar (los borradores de formularios): se dice antes. */
+export const PREGUNTA_CERRAR_SESION =
+  '¿Cerrar sesión? Se pierde lo que no guardaste. Para volver a entrar necesitas tu correo y tu contraseña.';
 export const CONFIRMAR_CERRAR_SESION = 'Sí, cerrar';
 export const CANCELAR_CERRAR_SESION = 'No';
 export const CERRANDO_SESION = 'Cerrando sesión…';
@@ -20,7 +22,8 @@ export const CERRAR_SESION_FALLBACK_MESSAGE = 'No pudimos cerrar tu sesión. Rev
  *
  * Dos toques, sin ventana aparte (como `EmpezarDeNuevo` y `ConfirmDelete`):
  *
- *   [Cerrar sesión]  →  «¿Cerrar sesión? Para volver a entrar necesitas tu correo y tu contraseña.»  [Sí, cerrar] [No]
+ *   [Cerrar sesión]  →  «¿Cerrar sesión? Se pierde lo que no guardaste. Para volver a entrar necesitas tu correo y tu contraseña.»
+ *                        [Sí, cerrar] [No]
  *
  * El primer toque NO cierra nada. «No» cierra la pregunta y no hace nada más. «Sí, cerrar» llama a `signOut` del contexto de
  * autenticación (la misma función de siempre: la limpieza de cachés y del estado local, y la navegación a /ingresar, las hace

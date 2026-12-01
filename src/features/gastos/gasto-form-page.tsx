@@ -14,6 +14,7 @@ import { useScrollToTopOnMount } from '@/lib/use-scroll-to-top';
 import { isUuid } from '@/lib/uuid';
 import { GastoFormulario } from './gasto-formulario';
 import { GastoNoEncontrado } from './gasto-no-encontrado';
+import { GastoNuevo } from './gasto-nuevo';
 import { sanitizeVolver } from './gastos-filters';
 import { useCategorias, useGasto } from './use-gastos';
 
@@ -30,6 +31,8 @@ interface GastoFormPageProps {
  * `?viaje=<uuid>`: el gasto nuevo llega con ese viaje elegido. Un valor que no es uuid se ignora; si lo es, se
  * pide el viaje por id (consulta chica) y, si no existe (o es de otro transportista: la base no distingue), se
  * ignora y el formulario queda sin viaje.
+ *
+ * El ALTA pasa por `GastoNuevo` (si hay un gasto sin guardar, primero pregunta); la edición no toca ningún borrador.
  *
  * Volver: de la lista de Gastos con sus filtros (`state.volver`, saneado) o, si se llegó desde el detalle de un
  * viaje (`state.desdeViaje`, un uuid validado), a ESE viaje. Nunca se navega a algo que venga del estado o de la URL.
@@ -109,7 +112,7 @@ export function GastoFormPage({ modo }: GastoFormPageProps) {
     );
   } else {
     contenido = (
-      <GastoFormulario
+      <GastoNuevo
         key={viajePreseleccionado.data?.id ?? 'nuevo'}
         categorias={categorias.data}
         volver={volver}

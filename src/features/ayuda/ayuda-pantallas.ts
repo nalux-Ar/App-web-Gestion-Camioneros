@@ -112,9 +112,9 @@ export const AYUDA_GASTO_FORM: AyudaPantalla = {
   puntos: [
     'Elige la categoría y anota el monto. La fecha es la de hoy: toca «Cambiar» si fue otro día.',
     'Puedes marcar más de una categoría: cada una se guarda como un gasto, con su monto.',
-    'Elige siempre cómo pagaste: efectivo, tarjeta o transferencia.',
-    'En el combustible suma los litros y los kilómetros que marca el tablero: así calculamos cuánto rinde tu camión.',
-    'Con «Agregar nota o viaje» sumas una nota o lo unes a un viaje. En «Gastos varios» cuenta en qué gastaste.',
+    'Elige cómo pagaste. En combustible anota litros y km del tablero: así sabes cuánto rinde tu camión.',
+    'Con «Agregar nota o viaje» sumas una nota o lo unes a un viaje. En «Gastos varios» di en qué fue.',
+    'Si no llegas a guardar, al volver puedes tocar «Seguir». Lo anotado se conserva 48 horas.',
   ],
 };
 
