@@ -336,4 +336,9 @@ describe('los textos nuevos', () => {
     expect(textos.TITULO_YA_ESTABA).toBe('Ya estaba guardado, revísalo en Gastos.');
     expect(textos.PUEDE_TENER_DATOS_ANTERIORES).toBe('Puede tener los datos de un intento anterior.');
   });
+  it('los avisos de «Ya estaba guardado»: uno con varias líneas y otro, distinto, con una sola', () => {
+    expect(textos.SI_FALTA_ALGUNO).toBe('Si falta alguno, anótalo como un gasto nuevo.');
+    expect(textos.SI_NO_ES_EL_MISMO).toBe('Si no es el mismo, anótalo como un gasto nuevo.');
+    expect(textos.SI_NO_ES_EL_MISMO).not.toBe(textos.SI_FALTA_ALGUNO);
+  });
 });

@@ -19,7 +19,7 @@ const h = vi.hoisted(() => {
     const call = { target, ops: firstOp ? [firstOp] : ([] as Array<{ m: string; args: unknown[] }>) };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const b: any = {};
-    for (const m of ['select', 'update', 'insert', 'delete', 'eq', 'neq', 'is', 'not', 'abortSignal', 'order', 'limit', 'gte', 'lt', 'maybeSingle', 'single']) {
+    for (const m of ['select', 'update', 'insert', 'delete', 'eq', 'neq', 'is', 'not', 'in', 'abortSignal', 'order', 'limit', 'gte', 'lt', 'maybeSingle', 'single']) {
       b[m] = (...args: unknown[]) => {
         call.ops.push({ m, args });
         return b;
@@ -78,11 +78,13 @@ const detalle = (over: Record<string, unknown> = {}) => ({
 });
 
 type Handler = (call: Call) => unknown;
-const route: { detalle: Handler; insertar: Handler; actualizar: Handler } = {} as never;
+const route: { detalle: Handler; insertar: Handler; actualizar: Handler; consultar: Handler } = {} as never;
 function resetRoutes() {
   route.detalle = () => ok(detalle());
   route.insertar = () => ok(null);
   route.actualizar = () => ok([{ id: GASTO_ID }]);
+  // La consulta por claves de «Empezar de nuevo»: por defecto no hay nada guardado.
+  route.consultar = () => ok([]);
 }
 function installResponder() {
   h.state.responder = (call: Call) => {
@@ -94,6 +96,7 @@ function installResponder() {
     if (call.target === 'gastos') {
       if (has('insert')) return route.insertar(call);
       if (has('update')) return route.actualizar(call);
+      if (has('in')) return route.consultar(call);
       return route.detalle(call);
     }
     throw new Error(`pedido inesperado: ${call.target} ${call.ops.map((o) => o.m).join('.')}`);

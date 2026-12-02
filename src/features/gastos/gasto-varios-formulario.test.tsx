@@ -22,7 +22,7 @@ const h = vi.hoisted(() => {
     const call = { target, ops: firstOp ? [firstOp] : ([] as Array<{ m: string; args: unknown[] }>) };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const b: any = {};
-    for (const m of ['select', 'update', 'insert', 'delete', 'eq', 'neq', 'is', 'not', 'abortSignal', 'order', 'limit', 'gte', 'lt', 'maybeSingle', 'single']) {
+    for (const m of ['select', 'update', 'insert', 'delete', 'eq', 'neq', 'is', 'not', 'in', 'abortSignal', 'order', 'limit', 'gte', 'lt', 'maybeSingle', 'single']) {
       b[m] = (...args: unknown[]) => {
         call.ops.push({ m, args });
         return b;
@@ -80,6 +80,7 @@ import {
 import type { Categoria } from '@/features/gastos/categorias';
 import { LoteDeGastosDistintoError } from '@/features/gastos/gasto-lote-errores';
 import { LOTE_DISTINTO_MESSAGE, LOTE_NO_ENCONTRADO_MESSAGE } from '@/features/gastos/gasto-lote-textos';
+import * as textosBorrador from '@/features/gastos/gasto-borrador-textos';
 import * as textosVarios from '@/features/gastos/gasto-varios-textos';
 import { NETWORK_SAVE_ERROR_MESSAGE, TIMEOUT_ERROR_MESSAGE } from '@/lib/data-errors';
 import { todayLocal } from '@/lib/dates';
@@ -119,7 +120,7 @@ const V_CON_CAMION = viaje(2, 'Rosario', CAM_B.id);
 const RECIENTES = [V_PILAR, V_CON_CAMION];
 
 type Handler = (call: Call) => unknown;
-const route: { camiones: Handler; opcion: Handler; detalle: Handler; insertar: Handler; actualizar: Handler } = {} as never;
+const route: { camiones: Handler; opcion: Handler; detalle: Handler; insertar: Handler; actualizar: Handler; consultar: Handler } = {} as never;
 
 function resetRoutes() {
   route.camiones = () => ok([CAM_A]);
@@ -131,6 +132,8 @@ function resetRoutes() {
     });
   route.insertar = () => ok(null);
   route.actualizar = () => ok([{ id: GASTO_ID }]);
+  // La consulta por claves de «Empezar de nuevo» (y del guardado que le sigue): por defecto no hay nada guardado.
+  route.consultar = () => ok([]);
 }
 
 function installResponder() {
@@ -143,6 +146,7 @@ function installResponder() {
     if (call.target === 'gastos') {
       if (has('insert')) return route.insertar(call);
       if (has('update')) return route.actualizar(call);
+      if (has('in')) return route.consultar(call);
       return route.detalle(call);
     }
     throw new Error(`pedido inesperado: ${call.target} ${call.ops.map((o) => o.m).join('.')}`);
@@ -1462,6 +1466,100 @@ describe('«Empezar de nuevo»', () => {
     await guardar();
     expect(inserts()).toHaveLength(2);
     expect(filaDe(inserts()[1]!).client_ref).not.toBe(filaDe(inserts()[0]!).client_ref);
+  });
+});
+
+// Con varias categorías el callejón sin salida deja UNA sola salida: «Empezar de nuevo». Antes de olvidar el intento, consulta si algo
+// de lo intentado ya quedó guardado (a medias); si no hay nada, reinicia y el guardado siguiente sigue preguntando por esas claves.
+describe('«Empezar de nuevo» como única salida: consulta antes de olvidar', () => {
+  const consultas = () => callsTo('gastos').filter((c) => c.ops.some((o) => o.m === 'in'));
+  const refsConsultadas = (call: Call) => call.ops.find((o) => o.m === 'in')!.args[1] as string[];
+
+  /** El intento de varios que no se arregla reintentando. Devuelve las claves que se intentaron mandar. */
+  async function atascado() {
+    let intentadas: string[] = [];
+    h.state.crearGastosOverride = async (args) => {
+      intentadas = (args as { items: Array<{ clientRef: string }> }).items.map((item) => item.clientRef);
+      throw new LoteDeGastosDistintoError();
+    };
+    await mount();
+    await llenarPeajesYVarios();
+    await guardar('Guardar 2 gastos');
+    expect(bodyText()).toContain(LOTE_DISTINTO_MESSAGE);
+    expect(buttonByText('Guardar 2 gastos')!.disabled).toBe(true);
+    expect(intentadas).toHaveLength(2);
+    return intentadas;
+  }
+  const empezarDeNuevo = async () => {
+    await click(buttonByText(textosVarios.EMPEZAR_DE_NUEVO));
+    await click(buttonByText('Sí, empezar de nuevo'));
+  };
+
+  it('si lo intentado quedó guardado a medias: dice «Ya estaba guardado», no reinicia y no manda nada', async () => {
+    const intentadas = await atascado();
+    // Solo UNA de las dos claves llegó a la base (lo que hace falta ver: «a medias»).
+    route.consultar = () => ok([{ id: GASTO_ID, fecha: '2026-09-15' }]);
+
+    await empezarDeNuevo();
+
+    expect(bodyText()).toContain(textosBorrador.TITULO_YA_ESTABA);
+    expect(consultas()).toHaveLength(1);
+    expect(refsConsultadas(consultas()[0]!)).toEqual(expect.arrayContaining(intentadas));
+    expect(h.state.reinicios).toBe(0);
+    expect(inserts()).toHaveLength(0);
+    expect(updatesGasto()).toHaveLength(0);
+    expect(byId('lista-de-gastos')).toBeNull();
+    expect(buttonByText('Guardar 2 gastos')).toBeUndefined(); // este formulario ya no está: no hay con qué volver a guardar
+  });
+
+  it('si no hay nada guardado: el reinicio destraba, y el guardado siguiente consulta SOLO las claves de antes y manda las nuevas', async () => {
+    const intentadas = await atascado();
+    h.state.crearGastosOverride = null; // ya no se fuerza el error
+
+    await empezarDeNuevo();
+
+    expect(consultas()).toHaveLength(1);
+    expect(h.state.reinicios).toBe(1);
+    expect(buttonByText('Guardar 2 gastos')!.disabled).toBe(false);
+    expect(casillas().some(apagada)).toBe(false);
+    expect(bodyText()).not.toContain(LOTE_DISTINTO_MESSAGE);
+    expect(buttonByText(textosVarios.EMPEZAR_DE_NUEVO)).toBeUndefined();
+
+    await guardar('Guardar 2 gastos');
+
+    expect(consultas()).toHaveLength(2);
+    // La consulta del guardado es la MISMA lista que la del reinicio: las claves que se dejaron atrás, ni una más.
+    expect([...refsConsultadas(consultas()[1]!)].sort()).toEqual([...refsConsultadas(consultas()[0]!)].sort());
+    expect(refsConsultadas(consultas()[1]!)).toEqual(expect.arrayContaining(intentadas));
+    expect(inserts()).toHaveLength(1);
+    const nuevas = clientRefsDe(inserts()[0]!);
+    expect(nuevas.some((ref) => intentadas.includes(ref))).toBe(false);
+    expect(nuevas.some((ref) => refsConsultadas(consultas()[1]!).includes(ref))).toBe(false);
+    expect(byId('lista-de-gastos')!.dataset.cantidad).toBe('2');
+  });
+
+  it('sin señal para consultar: no cambia nada, lo dice, «Guardar» sigue apagado y las categorías fijas; con señal, el reinicio funciona', async () => {
+    await atascado();
+    route.consultar = () => sinRed();
+
+    await empezarDeNuevo();
+
+    expect(bodyText()).toContain(textosBorrador.NO_PUDIMOS_REVISAR_AL_EMPEZAR);
+    expect(bodyText()).not.toContain(textosBorrador.SIN_SENAL_AL_REVISAR);
+    expect(buttonByText('Reintentar')).toBeUndefined();
+    expect(h.state.reinicios).toBe(0);
+    expect(buttonByText('Guardar 2 gastos')!.disabled).toBe(true);
+    expect(casillas().every(apagada)).toBe(true);
+    expect(buttonByText(textosVarios.EMPEZAR_DE_NUEVO)).toBeTruthy();
+    expect(inserts()).toHaveLength(0);
+
+    h.state.crearGastosOverride = null;
+    route.consultar = () => ok([]);
+    await empezarDeNuevo();
+    expect(bodyText()).not.toContain(textosBorrador.NO_PUDIMOS_REVISAR_AL_EMPEZAR);
+    expect(h.state.reinicios).toBe(1);
+    expect(buttonByText('Guardar 2 gastos')!.disabled).toBe(false);
+    expect(casillas().some(apagada)).toBe(false);
   });
 });
 

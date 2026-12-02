@@ -179,7 +179,7 @@ const IDS = {
   pliegue: 'gasto-pliegue', // la región de «Agregar nota o viaje»: SIEMPRE está en la página (oculta mientras está plegada)
   metodo: 'gasto-metodo', // el grupo de 4 botones; la primera opción es `gasto-metodo-0`
   recuperado: 'gasto-recuperado', // el aviso de un gasto recuperado de un borrador
-  reinicio: 'gasto-reinicio', // en un recuperado, lo que pasa al revisar antes de «Empezar de nuevo»
+  reinicio: 'gasto-reinicio', // lo que pasa al revisar antes de «Empezar de nuevo»
 } as const;
 
 /**
@@ -355,10 +355,11 @@ interface GastoFormularioProps {
  * enviar se consulta por TODAS sus claves, nunca se actualiza lo ya guardado y, si algo ya existe, no se manda nada y se avisa. Lo que
  * ya no existe (categoría, viaje, camión) se quita solo con confirmación (y, si ya hubo un intento, recién después de consultar); las
  * claves no se pierden mientras viva el formulario. Lo que se manda es lo que se ve: mientras trabaja, los campos quedan apagados y el
- * alta se arma recién después de revisar; con el viaje todavía en revisión no se manda. «Empezar de nuevo» también consulta antes: si
- * algo ya está guardado lo dice, si no puede consultar no cambia nada, y si no hay nada reinicia y sigue preguntando por las claves de
- * antes (sin mandarlas). Si otra ventana tomó el borrador, se avisa en cuanto se nota (durante un envío, al terminar) y desde acá no se
- * vuelve a enviar.
+ * alta se arma recién después de revisar; con el viaje todavía en revisión no se manda. «Empezar de nuevo» consulta antes, en un gasto
+ * nuevo y en uno recuperado: si algo ya está guardado lo dice, si no puede consultar no cambia nada, y si no hay nada reinicia y sigue
+ * preguntando por las claves de antes (sin mandarlas). En un gasto nuevo eso significa que, tras reiniciar, cada guardado consulta
+ * ANTES esas claves de antes (y solo esas), por si un pedido viejo llegó tarde. Si otra ventana tomó el borrador, se avisa en cuanto se
+ * nota (durante un envío, al terminar) y desde acá no se vuelve a enviar.
  */
 export function GastoFormulario({
   categorias,
@@ -449,13 +450,13 @@ export function GastoFormulario({
   // ya no está): guardar de nuevo daría lo mismo y la única salida es "Empezar de nuevo".
   const [sinSalida, setSinSalida] = useState(false);
 
-  // «Empezar de nuevo» en un recuperado consulta antes de olvidar nada (ver `revisarYReiniciar`). El ref es el candado: un segundo
-  // toque o un envío forzado pueden entrar antes de que React repinte.
+  // «Empezar de nuevo» consulta antes de olvidar nada, en un gasto nuevo y en uno recuperado (ver `revisarYReiniciar`). El ref es el
+  // candado: un segundo toque o un envío forzado pueden entrar antes de que React repinte.
   const [revisandoReinicio, setRevisandoReinicio] = useState(false);
   const [falloElReinicio, setFalloElReinicio] = useState(false);
   const reinicioEnCursoRef = useRef(false);
-  // Las claves que un «Empezar de nuevo» de un recuperado dejó atrás: se siguen CONSULTANDO mientras viva el formulario (un envío viejo
-  // puede llegar tarde) y no se mandan nunca.
+  // Las claves que un «Empezar de nuevo» dejó atrás: se siguen CONSULTANDO mientras viva el formulario (un envío viejo puede llegar
+  // tarde) y no se mandan nunca. En un recuperado entran en cada consulta; en un gasto nuevo se consultan solas antes de mandar.
   const clavesDejadasRef = useRef<readonly string[]>([]);
 
   // ¿Sigue montada la pantalla? Si el usuario se va (o se cierra la sesión) mientras la escritura está en
@@ -907,7 +908,7 @@ export function GastoFormulario({
     };
   });
 
-  /** Por qué claves se pregunta: las de ahora, las intentadas y las que dejó atrás un «Empezar de nuevo» de un recuperado. */
+  /** Por qué claves se pregunta: las de ahora, las intentadas y las que dejó atrás un «Empezar de nuevo». */
   function clavesPorConsultar(): string[] {
     const anteriores = [...(delBorrador?.escritor.intentadas() ?? []), ...clavesDejadasRef.current];
     return clavesParaConsultar(clavesDelEnvio(envio()), anteriores);
@@ -920,6 +921,9 @@ export function GastoFormulario({
       // Está guardado y la lista puede no saberlo (la respuesta se había perdido).
       void queryClient.invalidateQueries({ queryKey: gastosKeys.all(tenantId) });
       invalidarResumen(queryClient, tenantId);
+      // Detectar no es recordar (ver `resolver`): con claves dejadas atrás el borrador ya tiene las NUEVAS, y se quita acá, donde se
+      // DETECTA, porque quien consultó puede ya no estar en la pantalla y entonces `resolver` nunca se llama. Es idempotente.
+      if (freno.tipo === 'ya-estaba' && clavesDejadasRef.current.length > 0) delBorrador?.escritor.descartar();
     }
     return freno;
   }
@@ -938,8 +942,17 @@ export function GastoFormulario({
     return null;
   }
 
-  /** No se mandó nada y se cuenta en otra pantalla: ya estaba guardado, o desde este formulario ya no se puede seguir. */
+  /**
+   * No se mandó nada y se cuenta en otra pantalla: ya estaba guardado, o desde este formulario ya no se puede seguir.
+   *
+   * Detectar no es recordar: si «Empezar de nuevo» ya dejó claves atrás, lo guardado puede ser de ELLAS y el borrador (que las olvidó)
+   * ya tiene las claves nuevas. Si la persona saliera sin tocar «Entendido» y volviera, «Seguir» y «Guardar» mandarían con claves nuevas
+   * y se repetiría el gasto. Por eso, en ese caso, el borrador se quita ANTES de contarlo: la pantalla muestra lo anotado desde la
+   * memoria (`datosParaElBorrador`) y no necesita que siga guardado. Sin claves dejadas atrás el borrador queda hasta «Entendido»: sus
+   * claves son las que se encontraron, y al volver a abrirlo se vuelve a avisar.
+   */
   function resolver(freno: Freno) {
+    if (freno.tipo === 'ya-estaba' && clavesDejadasRef.current.length > 0) delBorrador?.escritor.descartar();
     delBorrador?.alResolver(
       freno.tipo === 'ya-estaba'
         ? { tipo: 'ya-estaba', datos: datosParaElBorrador, fecha: freno.fecha ?? datosParaElBorrador.fecha }
@@ -978,6 +991,13 @@ export function GastoFormulario({
       }
       if (alta === null) return { tipo: 'revisar' };
       if (!alta.ok) return { tipo: 'invalido', mostrar: alta.mostrar };
+      // Un gasto nuevo que ya dejó claves atrás con «Empezar de nuevo»: un pedido de antes pudo llegar tarde. Se consultan SOLO esas:
+      // las de ahora se reintentan como siempre (idempotentes) y consultarlas llevaría a «ya estaba» por sus propios intentos. Sin
+      // claves dejadas no se consulta nada. Si no se puede consultar, tira y no se manda.
+      if (recuperado === null && clavesDejadasRef.current.length > 0) {
+        const frenado = await consultarClaves(clavesDejadasRef.current);
+        if (frenado) return frenado;
+      }
       setErrores(SIN_ERRORES);
       if (delBorrador) {
         // Justo antes de mandar: el borrador anota lo que se intenta. Si ya no es de esta ventana, no se manda.
@@ -1089,19 +1109,18 @@ export function GastoFormulario({
   }
 
   /**
-   * «Empezar de nuevo» (el botón ya avisó que revise la lista). En un gasto nuevo se reinicia en el acto; en uno recuperado primero se
-   * consulta, porque lo que se está por dejar atrás pudo haberse guardado.
+   * «Empezar de nuevo» (el botón ya avisó que revise la lista). SIEMPRE consulta primero, sea un gasto nuevo o uno recuperado: lo que
+   * se está por dejar atrás pudo haberse guardado (respuesta perdida) o su pedido puede llegar tarde.
    */
   function empezarDeNuevo() {
     // El botón ya está apagado mientras trabaja; esto es por si algo llegara hasta acá igual.
     if (pending || reinicioEnCursoRef.current) return;
-    if (recuperado === null) reiniciarLaCarga();
-    else void revisarYReiniciar();
+    void revisarYReiniciar();
   }
 
   /**
-   * El reinicio de un recuperado. Si algo ya está guardado, se dice y no se reinicia; si no se pudo consultar, no se cambia nada; si no
-   * hay nada, se reinicia y las claves de antes se siguen consultando. Mientras tanto no se guarda, y si la persona se va no se hace nada.
+   * El reinicio. Si algo ya está guardado, se dice y no se reinicia; si no se pudo consultar, no se cambia nada; si no hay nada, se
+   * reinicia y las claves de antes se siguen consultando. Mientras tanto no se guarda, y si la persona se va no se hace nada.
    */
   async function revisarYReiniciar() {
     reinicioEnCursoRef.current = true;
@@ -1408,9 +1427,10 @@ export function GastoFormulario({
       onToggle={(categoriaId) => handleCategoriaToggle(categoriaId)}
       options={opcionesCategoria}
       error={errores.categoria}
-      // Mientras guarda y, tras un intento de VARIOS que no terminó bien, hasta "Empezar de nuevo". Tras un intento de UN gasto no se
-      // apaga todo: el grupo queda "una sola a la vez" (`max={1}`: con una marcada se apagan las demás; al desmarcarla vuelven).
-      disabled={pending || bloqueo === 'varias'}
+      // Mientras guarda o revisa antes de «Empezar de nuevo» y, tras un intento de VARIOS que no terminó bien, hasta "Empezar de
+      // nuevo". Tras un intento de UN gasto no se apaga todo: el grupo queda "una sola a la vez" (`max={1}`: con una marcada se apagan
+      // las demás; al desmarcarla vuelven).
+      disabled={ocupado || bloqueo === 'varias'}
       max={bloqueo === 'una' ? 1 : MAX_GASTOS_POR_CARGA}
       // El aviso del tope de 10 es solo del tope de 10: con `max={1}` lo explica la línea de abajo.
       maxMessage={bloqueo === 'una' ? undefined : AVISO_TOPE_DE_CATEGORIAS}
@@ -1516,24 +1536,22 @@ export function GastoFormulario({
 
         {!editando && bloqueo !== null ? (
           <>
-            {/* La revisión de un recuperado antes de «Empezar de nuevo». Va aquí y no en la barra de guardado: su «Reintentar»
+            {/* La revisión antes de «Empezar de nuevo» (nuevo o recuperado). Va aquí y no en la barra de guardado: su «Reintentar»
                 guardaría. */}
-            {recuperado !== null ? (
-              <div
-                id={IDS.reinicio}
-                tabIndex={-1}
-                className={
-                  revisandoReinicio || falloElReinicio
-                    ? 'rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-                    : 'sr-only'
-                }
-              >
-                <p role="status" className={revisandoReinicio ? 'text-base font-medium' : 'sr-only'}>
-                  {revisandoReinicio ? REVISANDO_AL_EMPEZAR : ''}
-                </p>
-                {falloElReinicio ? <InlineError message={NO_PUDIMOS_REVISAR_AL_EMPEZAR} /> : null}
-              </div>
-            ) : null}
+            <div
+              id={IDS.reinicio}
+              tabIndex={-1}
+              className={
+                revisandoReinicio || falloElReinicio
+                  ? 'rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+                  : 'sr-only'
+              }
+            >
+              <p role="status" className={revisandoReinicio ? 'text-base font-medium' : 'sr-only'}>
+                {revisandoReinicio ? REVISANDO_AL_EMPEZAR : ''}
+              </p>
+              {falloElReinicio ? <InlineError message={NO_PUDIMOS_REVISAR_AL_EMPEZAR} /> : null}
+            </div>
             <EmpezarDeNuevo onConfirmar={empezarDeNuevo} deshabilitado={ocupado} />
           </>
         ) : null}

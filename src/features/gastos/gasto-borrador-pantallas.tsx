@@ -17,6 +17,7 @@ import {
   SEGUIR,
   SIN_MONTOS,
   SI_FALTA_ALGUNO,
+  SI_NO_ES_EL_MISMO,
   TITULO_YA_ESTABA,
   TOTAL_ANOTADO,
   VER_MIS_GASTOS,
@@ -171,7 +172,9 @@ export function YaEstabaGuardado({ resumen, rutaDeLaLista, onEntendido }: YaEsta
     <Pantalla titulo={TITULO_YA_ESTABA}>
       <p className="text-base">{PUEDE_TENER_DATOS_ANTERIORES}</p>
       <Resumen rotulo={LO_QUE_HABIAS_ANOTADO} resumen={resumen} />
+      {/* Con varias líneas puede faltar alguna; con una sola, puede que lo anotado ahora sea OTRO gasto. Sin líneas, ninguno. */}
       {resumen.lineas.length >= 2 ? <p className="text-base">{SI_FALTA_ALGUNO}</p> : null}
+      {resumen.lineas.length === 1 ? <p className="text-base">{SI_NO_ES_EL_MISMO}</p> : null}
       <div className="space-y-3">
         <VerMisGastos to={rutaDeLaLista} />
         <Button type="button" size="lg" className={BOTON} onClick={onEntendido}>

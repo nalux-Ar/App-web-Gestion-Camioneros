@@ -29,6 +29,8 @@ export const NO_TIENE_VIAJE = 'Ojo: este gasto no está unido a ningún viaje.';
 export const TITULO_YA_ESTABA = 'Ya estaba guardado, revísalo en Gastos.';
 export const PUEDE_TENER_DATOS_ANTERIORES = 'Puede tener los datos de un intento anterior.';
 export const SI_FALTA_ALGUNO = 'Si falta alguno, anótalo como un gasto nuevo.';
+/** Lo mismo con UNA sola línea: si lo que se estaba anotando era otro gasto, no se guardó. */
+export const SI_NO_ES_EL_MISMO = 'Si no es el mismo, anótalo como un gasto nuevo.';
 export const LO_QUE_HABIAS_ANOTADO = 'Lo que habías anotado:';
 export const ENTENDIDO = 'Entendido';
 
@@ -106,7 +108,7 @@ export const NO_PUDIMOS_REVISAR_CATEGORIAS = 'No pudimos revisar tus categorías
 export const REVISANDO_EL_VIAJE =
   'Todavía estamos revisando el viaje que habías elegido, así que no se envió. Espera un momento y toca Reintentar.';
 
-// --- la revisión antes de «Empezar de nuevo» (solo en un gasto recuperado) ---
+// --- la revisión antes de «Empezar de nuevo» (en un gasto nuevo y en uno recuperado) ---
 
 export const REVISANDO_AL_EMPEZAR = 'Revisando si ya estaba guardado…';
 /** No nombra «Reintentar»: el de la barra de guardado guardaría, que no es lo que se pidió. */

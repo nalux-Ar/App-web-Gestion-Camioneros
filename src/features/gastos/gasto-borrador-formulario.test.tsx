@@ -1759,6 +1759,23 @@ describe('«Empezar de nuevo» en un recuperado: consulta antes de olvidar', () 
     expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
     expect(inserts()).toHaveLength(0);
     expect(base.filas).toHaveLength(cantidad);
+    // Con claves dejadas atrás el borrador (que ya tiene las nuevas) se quita: salir sin «Entendido» no deja con qué repetirlo.
+    expect(guardado()).toBeNull();
+  });
+
+  it('con UNA sola clave dejada atrás (un borrador sin claves por categoría), lo de antes que aparece también quita el borrador', async () => {
+    dejarBorrador({ elegidas: [PEAJES], bloques: [bloque(PEAJES)] }, { intentadas: [uuid(900)] }); // sin claves por categoría: la única es uuid(900)
+    await abrir();
+    await click(boton('Seguir'));
+    await empezarDeNuevo(); // nada guardado: reinicia y deja atrás SOLO esa clave
+    expect(guardado()).not.toBeNull();
+    base.filas = [{ client_ref: uuid(900), fecha: todayLocal() }]; // el pedido de antes llega ahora
+
+    await guardar();
+
+    expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
+    expect(inserts()).toHaveLength(0);
+    expect(guardado()).toBeNull();
   });
 
   it('dos «Empezar de nuevo» seguidos: se acuerda de las claves de los dos', async () => {
@@ -1836,21 +1853,596 @@ describe('«Empezar de nuevo» en un recuperado: consulta antes de olvidar', () 
     expect(byId('lista')).toBeNull();
   });
 
-  it('en un gasto que NO es recuperado sigue como antes: reinicia en el acto, sin consultar', async () => {
+  it('en un gasto que NO es recuperado también consulta antes: con nada guardado reinicia, y el guardado siguiente sigue preguntando por las claves de antes', async () => {
     base.inserts = ['nunca-llego'];
     await abrir();
     await unPeaje();
     await guardar();
-    base.consultaCaida = true;
     await empezarDeNuevo();
-    expect(consultas()).toHaveLength(0);
+    expect(consultas()).toHaveLength(1);
     expect(boton('Empezar de nuevo')).toBeUndefined();
     expect(byId('gasto-reinicio')).toBeNull();
     expect(document.activeElement?.id).toBe('gasto-categoria-0');
+    await guardar();
+    expect(consultas()).toHaveLength(2);
+    expect(inserts()).toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// «Empezar de nuevo» en un gasto NUEVO (sin recuperar): también consulta antes de olvidar
+// ---------------------------------------------------------------------------
+
+describe('«Empezar de nuevo» en un gasto nuevo: consulta antes de olvidar', () => {
+  /** Un gasto nuevo (nada recuperado) cuyo primer envío no terminó bien: queda «Empezar de nuevo». */
+  async function conUnIntento(llenar: () => Promise<void>, como: 'nunca-llego' | 'respuesta-perdida') {
+    base.inserts = [como];
+    await abrir();
+    await llenar();
+    await guardar();
+    expect(inserts()).toHaveLength(1);
+    expect(boton('Empezar de nuevo')).toBeDefined();
+  }
+  const vaciarElMonto = () => escribir(monto(), '');
+
+  it.each([
+    ['un gasto', () => unPeaje(), 1],
+    ['varios gastos', () => peajeYLavado(), 2],
+  ])('%s: si lo intentado ya estaba guardado (respuesta perdida) lo dice, no reinicia y no se repite', async (_nombre, llenar, cantidad) => {
+    await conUnIntento(llenar, 'respuesta-perdida');
+    const refs = base.filas.map((fila) => fila.client_ref);
+    expect(refs).toHaveLength(cantidad);
+    const antes = guardado();
+
+    await empezarDeNuevo();
+    await guardarSiSePuede();
+
+    expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
+    expect(document.activeElement).toBe(document.querySelector('section h2'));
+    expect(consultas()).toHaveLength(1);
+    expect(refsConsultadas(consultas()[0]!)).toEqual(expect.arrayContaining(refs));
+    expect(inserts()).toHaveLength(1);
+    expect(updates()).toHaveLength(0);
+    expect(base.filas.map((fila) => fila.client_ref)).toEqual(refs);
+    // No se reinició nada: el borrador sigue siendo el mismo hasta que la persona lo reconoce.
+    expect(guardado()).toBe(antes);
+    await click(boton('Entendido'));
+    expect(guardado()).toBeNull();
+  });
+
+  it('sin señal para consultar no cambia nada, lo dice junto al botón, sin un «Reintentar» que guarde, y después se puede', async () => {
+    await conUnIntento(() => peajeYLavado(), 'nunca-llego');
+    expect(boton('Reintentar')).toBeDefined(); // el del guardado fallido: dispararía «Guardar»
+    const antes = guardado();
+    base.consultaCaida = true;
+
+    await empezarDeNuevo();
+
+    expect(texto()).toContain(textos.NO_PUDIMOS_REVISAR_AL_EMPEZAR);
+    expect(texto()).not.toContain(textos.SIN_SENAL_AL_REVISAR);
+    expect(boton('Reintentar')).toBeUndefined();
+    expect(document.activeElement?.id).toBe('gasto-reinicio');
+    expect(byId('gasto-reinicio')!.querySelector('[role="alert"]')).not.toBeNull();
+    expect(guardado()).toBe(antes);
+    expect(marcadas()).toEqual([LAVADO, PEAJES]);
+    expect(monto(PEAJES).value).toBe('800');
+    expect(casilla(PEAJES).matches(':disabled')).toBe(true);
+    expect(texto()).toContain('Para cambiar las categorías, empieza de nuevo.');
+    expect(boton('Empezar de nuevo')!.disabled).toBe(false);
+    expect(botonDeGuardar()!.disabled).toBe(false);
+    expect(botonDeGuardar()!.textContent).toBe('Guardar 2 gastos');
+    expect(inserts()).toHaveLength(1);
+
+    // Con señal, el mismo botón vuelve a revisar; como no había nada guardado, ahora sí se reinicia.
     base.consultaCaida = false;
+    await empezarDeNuevo();
+    expect(consultas()).toHaveLength(2);
+    expect(texto()).not.toContain(textos.NO_PUDIMOS_REVISAR_AL_EMPEZAR);
+    expect(sobre().intentadas).toEqual([]);
+    expect(casilla(PEAJES).matches(':disabled')).toBe(false);
+    expect(boton('Empezar de nuevo')).toBeUndefined();
+  });
+
+  it('el aviso de que no se pudo revisar se va al tocar «Guardar», que sigue mandando con las MISMAS claves y sin consulta de más', async () => {
+    await conUnIntento(() => unPeaje(), 'nunca-llego');
+    const primera = filasDe(inserts()[0]!)[0]!.client_ref;
+    base.consultaCaida = true;
+    await empezarDeNuevo();
+    expect(texto()).toContain(textos.NO_PUDIMOS_REVISAR_AL_EMPEZAR);
+    base.consultaCaida = false;
+    base.inserts = ['nunca-llego']; // este guardado también falla: el formulario sigue a la vista y se ve si el aviso quedó
+
+    await guardar();
+
+    expect(texto()).not.toContain(textos.NO_PUDIMOS_REVISAR_AL_EMPEZAR);
+    expect(boton('Reintentar')).toBeDefined();
+    expect(consultas()).toHaveLength(1); // solo la que falló: no se reinició nada, así que no hay claves dejadas que consultar
+    expect(inserts()).toHaveLength(2);
+    expect(filasDe(inserts()[1]!)[0]!.client_ref).toBe(primera);
+  });
+
+  it('sin nada guardado reinicia como siempre: claves nuevas, lo escrito se conserva y el foco va al grupo', async () => {
+    await conUnIntento(() => unPeaje(), 'nunca-llego');
+    const vieja = filasDe(inserts()[0]!)[0]!.client_ref;
+    const antes = sobre();
+    const campoDeAntes = monto();
+
+    await empezarDeNuevo();
+
+    expect(consultas()).toHaveLength(1);
+    expect(refsConsultadas(consultas()[0]!)).toContain(vieja);
+    const nuevo = sobre();
+    expect(nuevo.id).not.toBe(antes.id);
+    expect(nuevo.intentadas).toEqual([]);
+    expect(nuevo.clave).not.toBe(antes.clave);
+    expect(JSON.stringify(nuevo)).not.toContain(vieja);
+    expect(byId('gasto-reinicio')).toBeNull();
+    expect(boton('Empezar de nuevo')).toBeUndefined();
+    expect(document.activeElement?.id).toBe('gasto-categoria-0');
+    expect(monto().value).toBe('800');
+    expect(monto()).toBe(campoDeAntes); // los campos no se remontaron
+    expect(casilla(PEAJES).matches(':disabled')).toBe(false);
+
+    await guardar();
+    const enviada = filasDe(inserts()[1]!)[0]!.client_ref;
+    expect(enviada).not.toBe(vieja);
+    expect(enviada).toBe(nuevo.clave);
+    expect(guardado()).toBeNull();
+    expect(byId('lista')).not.toBeNull();
+  });
+
+  it('mientras revisa lo dice, no deja guardar ni tocar las categorías, y un doble toque consulta una sola vez', async () => {
+    await conUnIntento(() => unPeaje(), 'nunca-llego');
+    expect(casilla(PEAJES).matches(':disabled')).toBe(false); // tras un intento de UN gasto el grupo sigue activo
+    base.consultas = ['espera'];
+    const campoDeAntes = monto();
+    await click(boton('Empezar de nuevo'));
+    const confirmar = boton('Sí, empezar de nuevo')!;
+    await act(async () => {
+      confirmar.click();
+      confirmar.click();
+    });
+    await settle();
+
+    expect(consultas()).toHaveLength(1);
+    expect(byId('gasto-reinicio')!.textContent).toBe(textos.REVISANDO_AL_EMPEZAR);
+    expect(byId('gasto-reinicio')!.querySelector('[role="status"]')).not.toBeNull();
+    expect(document.activeElement?.id).toBe('gasto-reinicio');
+    expect(botonDeGuardar()!.disabled).toBe(true);
+    expect(boton('Empezar de nuevo')!.disabled).toBe(true);
+    expect(casilla(PEAJES).matches(':disabled')).toBe(true); // las casillas se ven apagadas
+    // Un gasto nuevo no envuelve los campos: nada se remonta ni se apaga más que lo pedido.
+    expect(monto()).toBe(campoDeAntes);
+    expect(monto().matches(':disabled')).toBe(false);
+    expect(casilla(PEAJES).closest('fieldset')!.parentElement!.tagName).toBe('FORM'); // sin un fieldset que los envuelva
+    await forzarEnvio();
+    expect(consultas()).toHaveLength(1);
+    expect(inserts()).toHaveLength(1);
+    expect(sobre().intentadas).toHaveLength(1);
+
+    await soltar('soltarConsulta');
+    expect(byId('gasto-reinicio')).toBeNull();
+    expect(botonDeGuardar()!.disabled).toBe(false);
+    expect(casilla(PEAJES).matches(':disabled')).toBe(false);
+    expect(document.activeElement?.id).toBe('gasto-categoria-0');
+    expect(inserts()).toHaveLength(1);
+    await guardar(); // y se puede guardar
+    expect(inserts()).toHaveLength(2);
+  });
+
+  it('mientras revisa, aunque se enciendan a la fuerza las casillas, tocarlas no cambia las categorías', async () => {
+    await conUnIntento(() => unPeaje(), 'nunca-llego');
+    base.consultas = ['espera'];
+    await empezarDeNuevo();
+    casilla(PEAJES).closest('fieldset')!.disabled = false;
+    casilla(PEAJES).disabled = false;
+    await click(casilla(PEAJES));
+    expect(marcadas()).toEqual([PEAJES]);
+    expect(monto().value).toBe('800');
+    await soltar('soltarConsulta');
+  });
+
+  it.each([
+    ['sin nada guardado', 'nunca-llego'],
+    ['con el gasto ya guardado', 'respuesta-perdida'],
+  ] as const)('irse mientras revisa (%s) no reinicia, no navega y deja lo anotado como estaba', async (_nombre, como) => {
+    await conUnIntento(() => unPeaje(), como);
+    base.consultas = ['espera'];
+    const antes = guardado();
+    await empezarDeNuevo();
+    await click(byId('irse'));
+    await soltar('soltarConsulta');
+    await ocultar();
+    expect(guardado()).toBe(antes);
+    expect(byId('otra')).not.toBeNull();
+    expect(byId('lista')).toBeNull();
+    expect(inserts()).toHaveLength(1);
+  });
+
+  it.each([
+    ['un gasto', () => unPeaje(), 1],
+    ['varios gastos', () => peajeYLavado(), 2],
+  ])('%s: tras reiniciar, un pedido viejo que llega tarde se detecta al guardar: no se manda', async (_nombre, llenar, cantidad) => {
+    await conUnIntento(llenar, 'nunca-llego');
+    const tardias = filasDe(inserts()[0]!);
+    await empezarDeNuevo();
+    expect(boton('Empezar de nuevo')).toBeUndefined();
+    const nuevo = sobre();
+    base.filas = [...tardias]; // el pedido de antes llega a la base recién ahora
+
+    await guardar();
+
+    expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
+    expect(inserts()).toHaveLength(1);
+    expect(updates()).toHaveLength(0);
+    expect(base.filas).toHaveLength(cantidad);
+    expect(consultas()).toHaveLength(2);
+    const preguntadas = refsConsultadas(consultas()[1]!);
+    expect(preguntadas).toEqual(expect.arrayContaining(tardias.map((fila) => fila.client_ref)));
+    // Solo las de antes: las de ahora no se consultan.
+    expect(preguntadas).not.toContain(nuevo.clave);
+    expect(preguntadas).not.toContain(refDe(PEAJES, nuevo));
+    // Con claves dejadas atrás el borrador ya se quitó (ver «detectar no es recordar» más abajo); «Entendido» sigue llevando a la lista.
+    expect(guardado()).toBeNull();
+    await click(boton('Entendido'));
+    expect(byId('lista')).not.toBeNull();
+    expect(guardado()).toBeNull();
+  });
+
+  it('tras reiniciar, reintentar con las claves NUEVAS sigue siendo idempotente: no cae en «ya estaba» por sus propias claves', async () => {
+    await conUnIntento(() => unPeaje(), 'nunca-llego');
+    const vieja = filasDe(inserts()[0]!)[0]!.client_ref;
+    await empezarDeNuevo();
+    const nuevo = sobre();
+    base.inserts = ['respuesta-perdida']; // el envío con claves nuevas llega a la base, pero se pierde la respuesta
+    await guardar();
+    expect(base.filas.map((fila) => fila.client_ref)).toEqual([nuevo.clave]);
+    expect(boton('Reintentar')).toBeDefined();
+
+    await reintentar();
+
+    expect(byId('lista')).not.toBeNull();
+    expect(byId('lista')!.dataset.aviso).toBe('guardado');
+    expect(document.querySelector('section h2')).toBeNull();
+    expect(inserts()).toHaveLength(3);
+    expect(filasDe(inserts()[2]!)[0]!.client_ref).toBe(nuevo.clave);
+    expect(base.filas).toHaveLength(1);
+    // Cada consulta del guardado preguntó SOLO por la clave de antes.
+    expect(consultas()).toHaveLength(3);
+    for (const consulta of consultas().slice(1)) expect(refsConsultadas(consulta)).toContain(vieja);
+    for (const consulta of consultas().slice(1)) expect(refsConsultadas(consulta)).not.toContain(nuevo.clave);
+    expect(guardado()).toBeNull();
+  });
+
+  it('con claves dejadas atrás, si no se puede consultar al guardar NO se manda, dice que no se envió, no cuenta como intento y después se guarda', async () => {
+    await conUnIntento(() => unPeaje(), 'nunca-llego');
+    await empezarDeNuevo();
+    base.consultaCaida = true;
+
+    await guardar();
+
+    expect(texto()).toContain(textos.SIN_SENAL_AL_REVISAR);
+    expect(inserts()).toHaveLength(1);
+    expect(boton('Reintentar')).toBeDefined();
+    expect(monto().value).toBe('800');
+    // No empezó ningún envío: ni se anotó un intento ni se limitaron las categorías.
+    expect(sobre().intentadas).toEqual([]);
+    expect(boton('Empezar de nuevo')).toBeUndefined();
+    expect(casilla(PEAJES).matches(':disabled')).toBe(false);
+
+    base.consultaCaida = false;
+    await reintentar();
+    expect(consultas()).toHaveLength(3);
+    expect(inserts()).toHaveLength(2);
+    expect(byId('lista')).not.toBeNull();
+  });
+
+  it('con claves dejadas atrás y datos que no validan muestra el error en el acto, sin consultar de más', async () => {
+    await conUnIntento(() => unPeaje(), 'nunca-llego');
+    await empezarDeNuevo();
+    await vaciarElMonto();
+    await guardar();
+    expect(consultas()).toHaveLength(1);
+    expect(inserts()).toHaveLength(1);
+    expect(monto().getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(monto());
+  });
+
+  it('dos «Empezar de nuevo» seguidos: el guardado consulta las claves de los dos intentos y de ninguna de las de ahora', async () => {
+    base.inserts = ['nunca-llego', 'nunca-llego'];
+    await abrir();
+    await unPeaje();
+    await guardar();
+    const primera = filasDe(inserts()[0]!)[0]!.client_ref;
+    await empezarDeNuevo();
+    await guardar();
+    const segunda = filasDe(inserts()[1]!)[0]!.client_ref;
+    await empezarDeNuevo();
+    const nuevo = sobre();
+    await guardar();
+    const ultima = refsConsultadas(consultas().at(-1)!);
+    expect(ultima).toEqual(expect.arrayContaining([primera, segunda]));
+    expect(ultima).not.toContain(nuevo.clave);
+    const tercera = filasDe(inserts()[2]!)[0]!.client_ref;
+    expect([primera, segunda]).not.toContain(tercera);
+    expect(tercera).toBe(nuevo.clave);
+  });
+
+  it('un gasto nuevo sin claves dejadas atrás se manda sin consulta previa (también al reintentar)', async () => {
+    await abrir();
+    await peajeYLavado();
     await guardar();
     expect(consultas()).toHaveLength(0);
+    expect(inserts()).toHaveLength(1);
+    expect(byId('lista')).not.toBeNull();
+  });
+
+  it('un reintento sin «Empezar de nuevo» tampoco consulta: manda las mismas claves', async () => {
+    base.inserts = ['nunca-llego'];
+    await abrir();
+    await peajeYLavado();
+    await guardar();
+    await reintentar();
+    expect(consultas()).toHaveLength(0);
     expect(inserts()).toHaveLength(2);
+    expect(filasDe(inserts()[1]!).map((fila) => fila.client_ref)).toEqual(filasDe(inserts()[0]!).map((fila) => fila.client_ref));
+  });
+
+  // Detectar no es recordar: con claves dejadas atrás, el borrador ya tiene las claves NUEVAS. Si lo de antes aparece y la persona sale sin
+  // tocar «Entendido», «Seguir» y «Guardar» mandarían con claves nuevas y se repetiría el gasto. Por eso se quita antes de contarlo.
+  const verMisGastos = () => [...document.querySelectorAll('a')].find((a) => a.textContent === 'Ver mis gastos');
+
+  it.each([
+    ['un gasto', () => unPeaje(), 1, 'Peajes: $ 800'],
+    ['varios gastos', () => peajeYLavado(), 2, 'Lavado: $ 1.500'],
+  ])('%s: tras reiniciar, lo de antes aparece al guardar: «Ya estaba guardado», el borrador se quita y salir sin «Entendido» no deja nada que repetir', async (_nombre, llenar, cantidad, linea) => {
+    await conUnIntento(llenar, 'nunca-llego');
+    const tardias = filasDe(inserts()[0]!);
+    await empezarDeNuevo(); // nada guardado todavía: reinicia; el borrador queda con las claves nuevas
+    expect(guardado()).not.toBeNull();
+    base.filas = [...tardias]; // el pedido de antes llega a la base recién ahora
+
+    await guardar();
+
+    expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
+    expect(texto()).toContain(linea); // la pantalla muestra lo anotado desde la memoria
+    expect(inserts()).toHaveLength(1);
+    expect(base.filas).toHaveLength(cantidad);
+    expect(guardado()).toBeNull();
+
+    // Sale por «Ver mis gastos» (sin «Entendido») y vuelve a abrir «Nuevo gasto»: no hay nada que retomar ni que mandar.
+    await click(verMisGastos());
+    expect(byId('lista')).not.toBeNull();
+    await cerrarLaApp();
+    await abrir();
+    expect(texto()).not.toContain('Tienes un gasto sin guardar');
+    expect(boton('Seguir')).toBeUndefined();
+    expect(marcadas()).toEqual([]);
+    expect(guardado()).toBeNull();
+    expect(inserts()).toHaveLength(0);
+    expect(base.filas).toHaveLength(cantidad);
+  });
+
+  it('tras quitar el borrador, «Entendido» sigue funcionando: vuelve a la lista y no deja nada guardado', async () => {
+    await conUnIntento(() => unPeaje(), 'nunca-llego');
+    const tardias = filasDe(inserts()[0]!);
+    await empezarDeNuevo();
+    base.filas = [...tardias];
+    await guardar();
+    expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
+    expect(guardado()).toBeNull();
+
+    await click(boton('Entendido'));
+
+    expect(byId('lista')).not.toBeNull();
+    expect(byId('lista')!.dataset.aviso).toBe('');
+    expect(guardado()).toBeNull();
+    expect(inserts()).toHaveLength(1);
+  });
+
+  it('un segundo «Empezar de nuevo» que encuentra lo de antes (ya había claves dejadas) también quita el borrador', async () => {
+    await conUnIntento(() => unPeaje(), 'nunca-llego');
+    const tardias = filasDe(inserts()[0]!);
+    await empezarDeNuevo();
+    base.inserts = ['nunca-llego'];
+    await guardar(); // con las claves nuevas: tampoco llega
+    expect(inserts()).toHaveLength(2);
+    expect(boton('Empezar de nuevo')).toBeDefined();
+    expect(guardado()).not.toBeNull();
+    base.filas = [...tardias];
+
+    await empezarDeNuevo();
+
+    expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
+    expect(inserts()).toHaveLength(2);
+    expect(guardado()).toBeNull();
+    await click(verMisGastos());
+    await cerrarLaApp();
+    await abrir();
+    expect(texto()).not.toContain('Tienes un gasto sin guardar');
+    expect(guardado()).toBeNull();
+  });
+
+  it('el PRIMER «Ya estaba guardado» al reiniciar (sin claves dejadas) conserva el borrador: al volver se pregunta y no se repite nada', async () => {
+    await conUnIntento(() => unPeaje(), 'respuesta-perdida');
+    await empezarDeNuevo();
+    expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
+    expect(guardado()).not.toBeNull();
+
+    await click(verMisGastos());
+    await cerrarLaApp();
+    await abrir();
+    expect(titulo()).toContain('Tienes un gasto sin guardar');
+    await click(boton('Seguir'));
+    await guardar();
+
+    expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
+    expect(inserts()).toHaveLength(0);
+    expect(base.filas).toHaveLength(1);
+  });
+
+  // El borrador se quita donde se DETECTA lo de antes, no donde se cuenta: quien consultó puede haberse ido de la pantalla.
+  it.each([
+    ['un gasto', () => unPeaje(), 1],
+    ['varios gastos', () => peajeYLavado(), 2],
+  ])('%s: irse mientras se consultan las claves dejadas y encontrar lo de antes también quita el borrador', async (_nombre, llenar, cantidad) => {
+    await conUnIntento(llenar, 'nunca-llego');
+    const tardias = filasDe(inserts()[0]!);
+    await empezarDeNuevo(); // nada guardado todavía: reinicia; el borrador queda con las claves nuevas
+    base.filas = [...tardias]; // el pedido de antes llega a la base
+    base.consultas = ['espera'];
+    await guardar(); // la consulta de las claves de antes queda en vuelo
+    expect(consultas()).toHaveLength(2);
+    expect(guardado()).not.toBeNull();
+    await click(byId('irse'));
+    expect(byId('otra')).not.toBeNull();
+
+    await soltar('soltarConsulta'); // encuentra lo de antes con la pantalla ya cerrada
+    await ocultar();
+
+    expect(guardado()).toBeNull();
+    expect(inserts()).toHaveLength(1);
+    expect(base.filas).toHaveLength(cantidad);
+    expect(byId('lista')).toBeNull();
+    await cerrarLaApp();
+    await abrir();
+    expect(texto()).not.toContain('Tienes un gasto sin guardar');
+    expect(boton('Seguir')).toBeUndefined();
+    expect(marcadas()).toEqual([]);
+    expect(guardado()).toBeNull();
+    expect(inserts()).toHaveLength(0);
+  });
+
+  it('lo mismo con un SEGUNDO «Empezar de nuevo» que ya tenía claves dejadas: irse mientras consulta no deja el borrador', async () => {
+    await conUnIntento(() => unPeaje(), 'nunca-llego');
+    const tardias = filasDe(inserts()[0]!);
+    await empezarDeNuevo();
+    base.inserts = ['nunca-llego'];
+    await guardar(); // con las claves nuevas: tampoco llega
+    expect(boton('Empezar de nuevo')).toBeDefined();
+    base.filas = [...tardias];
+    base.consultas = ['espera'];
+    await empezarDeNuevo(); // la consulta queda en vuelo
+    expect(consultas()).toHaveLength(3);
+    expect(guardado()).not.toBeNull();
+    await click(byId('irse'));
+
+    await soltar('soltarConsulta');
+    await ocultar();
+
+    expect(guardado()).toBeNull();
+    expect(inserts()).toHaveLength(2);
+    expect(byId('lista')).toBeNull();
+    await cerrarLaApp();
+    await abrir();
+    expect(texto()).not.toContain('Tienes un gasto sin guardar');
+    expect(boton('Seguir')).toBeUndefined();
+    expect(guardado()).toBeNull();
+  });
+
+  it('irse mientras consulta el PRIMER «Empezar de nuevo» (sin claves dejadas) y encontrar lo guardado CONSERVA el borrador: al volver se pregunta y no se repite nada', async () => {
+    await conUnIntento(() => unPeaje(), 'respuesta-perdida');
+    base.consultas = ['espera'];
+    await empezarDeNuevo(); // la consulta queda en vuelo
+    await click(byId('irse'));
+
+    await soltar('soltarConsulta');
+    await ocultar();
+
+    expect(guardado()).not.toBeNull();
+    await cerrarLaApp();
+    await abrir();
+    expect(titulo()).toContain('Tienes un gasto sin guardar');
+    await click(boton('Seguir'));
+    await guardar();
+    expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
+    expect(inserts()).toHaveLength(0);
+    expect(base.filas).toHaveLength(1);
+  });
+
+  it('no pisa el borrador de OTRA ventana: si otra ventana lo tomó antes de reiniciar, lo de antes que aparece no lo borra', async () => {
+    await conUnIntento(() => unPeaje(), 'nunca-llego');
+    const tardias = filasDe(inserts()[0]!);
+    otraVentana(); // otra ventana toma el borrador tras el primer intento y antes del reinicio
+    const deLaOtra = guardado();
+    await empezarDeNuevo();
+    expect(guardado()).toBe(deLaOtra);
+    base.filas = [...tardias];
+
+    await guardar();
+
+    expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
+    expect(inserts()).toHaveLength(1);
+    expect(guardado()).toBe(deLaOtra);
+  });
+
+  // Los dos caminos que no pasan por «irse mientras consulta» con varias claves dejadas (un recuperado):
+  it('un recuperado que reinició y cuyo envío con las claves de ahora contesta «ya existe»: también quita el borrador', async () => {
+    dejarPeaje({}, { intentadas: [uuid(900)] });
+    await abrir();
+    await click(boton('Seguir'));
+    await empezarDeNuevo(); // nada guardado: reinicia y deja claves atrás
+    base.inserts = ['repetido']; // la base ya tiene esas claves (la consulta no las vio): no pasa por la consulta de las dejadas
+    await guardar();
+
+    expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
+    expect(inserts()).toHaveLength(1);
+    expect(updates()).toHaveLength(0);
+    expect(guardado()).toBeNull();
+  });
+
+  it('con UNA sola clave dejada atrás, irse mientras se consulta y encontrar lo de antes también quita el borrador', async () => {
+    dejarBorrador({ elegidas: [PEAJES], bloques: [bloque(PEAJES)] }, { intentadas: [uuid(900)] }); // sin claves por categoría: la única es uuid(900)
+    await abrir();
+    await click(boton('Seguir'));
+    await empezarDeNuevo(); // nada guardado: reinicia y deja atrás SOLO esa clave
+    base.filas = [{ client_ref: uuid(900), fecha: todayLocal() }];
+    base.consultas = ['espera'];
+    await guardar(); // la consulta queda en vuelo
+    await click(byId('irse'));
+
+    await soltar('soltarConsulta');
+    await ocultar();
+
+    expect(guardado()).toBeNull();
+    expect(inserts()).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// «Ya estaba guardado»: qué se avisa de lo que puede faltar, según cuántas líneas se anotaron
+// ---------------------------------------------------------------------------
+
+describe('«Ya estaba guardado»: el aviso de lo que puede faltar depende de cuántas líneas había', () => {
+  /** Un borrador con un intento anotado cuya clave ya está en la base: «Seguir» y «Guardar» llevan a «Ya estaba guardado». */
+  async function yaEstaba(datos: Partial<DatosDelBorradorDeGasto>, porCategoria: Array<[string, string]> = []) {
+    dejarBorrador(datos, { porCategoria, intentadas: [uuid(900)] });
+    base.filas = [{ client_ref: uuid(900), fecha: todayLocal() }];
+    await abrir();
+    await click(boton('Seguir'));
+    await guardar();
+    expect(titulo()).toBe('Ya estaba guardado, revísalo en Gastos.');
+  }
+
+  it('con UNA línea dice «Si no es el mismo…» y no el de «Si falta alguno…»', async () => {
+    await yaEstaba({ elegidas: [PEAJES], bloques: [bloque(PEAJES)] }, [[PEAJES, uuid(901)]]);
+    expect(texto()).toContain('Peajes: $ 800');
+    expect(texto()).toContain(textos.SI_NO_ES_EL_MISMO);
+    expect(texto()).not.toContain(textos.SI_FALTA_ALGUNO);
+  });
+
+  it('con DOS o más líneas dice «Si falta alguno…» y no el de «Si no es el mismo…»', async () => {
+    await yaEstaba({ elegidas: [PEAJES, LAVADO], bloques: [bloque(PEAJES), bloque(LAVADO)] }, [[PEAJES, uuid(901)], [LAVADO, uuid(902)]]);
+    expect(texto()).toContain('Total anotado: $ 1.600');
+    expect(texto()).toContain(textos.SI_FALTA_ALGUNO);
+    expect(texto()).not.toContain(textos.SI_NO_ES_EL_MISMO);
+  });
+
+  it('sin líneas no dice ninguno de los dos', async () => {
+    await yaEstaba({ fecha: '2026-03-10', eligioFecha: true });
+    expect(texto()).toContain(textos.SIN_MONTOS);
+    expect(texto()).not.toContain(textos.SI_FALTA_ALGUNO);
+    expect(texto()).not.toContain(textos.SI_NO_ES_EL_MISMO);
   });
 });
 
