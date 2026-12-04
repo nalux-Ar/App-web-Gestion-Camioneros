@@ -10,6 +10,7 @@ import { NuevoClienteInline } from '@/features/clientes/nuevo-cliente-inline';
 import { charLength } from '@/lib/text';
 import { usePliegue } from '@/lib/use-pliegue';
 import { MAX_INCIDENCIAS, TEXTO_COUNTER_FROM } from './constants';
+import { CLIENTE_SIN_REVISAR_OPCION } from './viaje-borrador-textos';
 import { entregaDomId, entregaPliegueDomId } from './viaje-dom-ids';
 import type { EntregaErrors, EntregaFormRow } from './viaje-form';
 import { BOTON_AGREGAR_PROBLEMA, hayTexto, nombreDeAgregarProblema } from './viaje-pliegue';
@@ -24,6 +25,11 @@ interface EntregaFilaProps {
   /** Los clientes para elegir, o `null` si la lista todavía no cargó (o falló). */
   clientes: readonly ClienteOpcion[] | null;
   carga: CargaClientes;
+  /**
+   * El cliente de esta entrega vino de un borrador y todavía no está en la lista: se muestra «Cliente sin revisar» (elegido) en vez de
+   * «Elige un cliente», que diría que no hay ninguno. Por defecto no (el selector de siempre).
+   */
+  sinRevisar?: boolean;
   onChange: (key: string, cambios: Partial<Pick<EntregaFormRow, 'clienteId' | 'incidencias'>>) => void;
   onQuitar: (key: string) => void;
   /** Un cliente nuevo (o uno existente que se eligió): el formulario lo suma a la lista de la pantalla. */
@@ -44,6 +50,7 @@ export const EntregaFila = memo(function EntregaFila({
   errors,
   clientes,
   carga,
+  sinRevisar = false,
   onChange,
   onQuitar,
   onClienteCreado,
@@ -70,11 +77,16 @@ export const EntregaFila = memo(function EntregaFila({
     }
   }, [foco, selectId, problemaId]);
 
-  const opciones = useMemo(() => (clientes ?? []).map((cliente) => ({ value: cliente.id, label: cliente.nombre })), [clientes]);
+  const opciones = useMemo(() => {
+    const deLaLista = (clientes ?? []).map((cliente) => ({ value: cliente.id, label: cliente.nombre }));
+    // El de un borrador que todavía no se pudo comprobar tiene su propia opción, así se ve elegido y nunca queda otro en su lugar.
+    return sinRevisar ? [{ value: fila.clienteId, label: CLIENTE_SIN_REVISAR_OPCION }, ...deLaLista] : deLaLista;
+  }, [clientes, sinRevisar, fila.clienteId]);
 
   // Un cliente que no está en la lista (no cargó, o ya no existe) se muestra como "sin elegir": si el
-  // `<select>` recibiera un valor sin opción, el navegador mostraría OTRO cliente sin avisar.
-  const valor = clientes?.some((cliente) => cliente.id === fila.clienteId) ? fila.clienteId : '';
+  // `<select>` recibiera un valor sin opción, el navegador mostraría OTRO cliente sin avisar. La excepción es el de un
+  // borrador sin comprobar (`sinRevisar`), que tiene su propia opción.
+  const valor = sinRevisar || clientes?.some((cliente) => cliente.id === fila.clienteId) ? fila.clienteId : '';
 
   const incidenciasLength = charLength(fila.incidencias, MAX_INCIDENCIAS);
 

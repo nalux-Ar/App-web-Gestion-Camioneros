@@ -31,6 +31,11 @@ interface ViajeEntregasProps {
   carga: CargaClientes;
   /** Si la lista de clientes falló: el mensaje (ya en español) y cómo reintentar. */
   errorClientes: { message: string; reintentando: boolean; onReintentar: () => void } | null;
+  /**
+   * Las `key` de las entregas de un viaje recuperado de un borrador cuyo cliente todavía no está en la lista (se está pidiendo, falló o
+   * vino cortada): se ven como «Cliente sin revisar» en vez de «Elige un cliente». Sin recuperado, ninguna.
+   */
+  entregasSinRevisar?: ReadonlySet<string>;
   onAgregar: () => void;
   onQuitar: (key: string) => void;
   onChange: (key: string, cambios: Partial<Pick<EntregaFormRow, 'clienteId' | 'incidencias'>>) => void;
@@ -53,6 +58,7 @@ export function ViajeEntregas({
   clientesTruncado,
   carga,
   errorClientes,
+  entregasSinRevisar,
   onAgregar,
   onQuitar,
   onChange,
@@ -123,6 +129,7 @@ export function ViajeEntregas({
               errors={errors.entregas[fila.key]}
               clientes={clientes}
               carga={carga}
+              sinRevisar={entregasSinRevisar?.has(fila.key) ?? false}
               onChange={onChange}
               onQuitar={quitar}
               onClienteCreado={onClienteCreado}

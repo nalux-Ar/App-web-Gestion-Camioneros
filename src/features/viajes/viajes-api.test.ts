@@ -12,7 +12,7 @@ const h = vi.hoisted(() => {
     const call = { target, ops: firstOp ? [firstOp] : ([] as Array<{ m: string; args: unknown[] }>) };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const b: any = {};
-    for (const m of ['select', 'update', 'insert', 'delete', 'eq', 'abortSignal', 'order', 'limit', 'gte', 'lt', 'maybeSingle', 'single']) {
+    for (const m of ['select', 'update', 'insert', 'delete', 'eq', 'in', 'abortSignal', 'order', 'limit', 'gte', 'lt', 'maybeSingle', 'single']) {
       b[m] = (...args: unknown[]) => {
         call.ops.push({ m, args });
         return b;
@@ -47,6 +47,7 @@ import {
 import { ELIMINAR_VIAJE_CONTEXT, GUARDAR_VIAJE_CONTEXT } from '@/features/viajes/constants';
 import { buildActualizarArgs, buildCrearArgs } from '@/features/viajes/viaje-save';
 import {
+  buscarViajesPorClaves,
   contarDelViaje,
   contarDevolucionesDelViaje,
   contarGastosDelViaje,
@@ -124,6 +125,69 @@ describe('eliminarViaje', () => {
     // El MISMO código al GUARDAR significa otra cosa (un cliente inválido): el contexto decide.
     expect(mapDataError(error, GUARDAR_VIAJE_CONTEXT)).toBe('Alguno de los clientes ya no existe: actualiza la lista y elígelo de nuevo.');
     expect(mapDataError(error, GUARDAR_VIAJE_CONTEXT)).not.toBe(mensaje);
+  });
+});
+
+describe('buscarViajesPorClaves (solo lectura: ¿ya hay un viaje con alguna de estas claves?)', () => {
+  const OTRA = '66666666-6666-4666-8666-666666666666';
+
+  it('SELECT id, fecha de viajes filtrado por client_ref con .in y el timeout de escritura; devuelve solo id y fecha', async () => {
+    h.state.responder = () => ok([{ id: VIAJE_ID, fecha: '2026-10-02' }]);
+    await expect(buscarViajesPorClaves([REF, OTRA])).resolves.toEqual([{ id: VIAJE_ID, fecha: '2026-10-02' }]);
+    const [call] = h.calls;
+    expect(call!.target).toBe('viajes');
+    expect(ops(call!)).toEqual(['select', 'in', 'abortSignal']);
+    expect(op(call!, 'select')[0]!.args).toEqual(['id, fecha']);
+    expect(op(call!, 'in')[0]!.args).toEqual(['client_ref', [REF, OTRA]]);
+    expect(op(call!, 'abortSignal')[0]!.args[0]).toBeInstanceOf(AbortSignal);
+    // Solo lectura: nada de escribir ni de filtrar por tenant desde el cliente.
+    expect(ops(call!)).not.toContain('insert');
+    expect(ops(call!)).not.toContain('update');
+    expect(ops(call!)).not.toContain('delete');
+    expect(JSON.stringify(call)).not.toContain('transportista_id');
+  });
+
+  it('ninguno guardado: lista vacía', async () => {
+    h.state.responder = () => ok([]);
+    await expect(buscarViajesPorClaves([REF])).resolves.toEqual([]);
+  });
+
+  it('manda una COPIA de las claves (si quien llama las cambia después, el pedido no se altera)', async () => {
+    h.state.responder = () => ok([]);
+    const claves = [REF];
+    await buscarViajesPorClaves(claves);
+    claves.push(OTRA);
+    expect(op(h.calls[0]!, 'in')[0]!.args[1]).toEqual([REF]);
+  });
+
+  it.each([
+    ['sin claves', [] as string[]],
+    ['una que no es uuid', [REF, 'no-es-un-uuid']],
+    ['una con una comilla', [`${REF}"`]],
+    ['una con una coma (se colaría otra condición en el filtro)', [`${REF},id.neq.${OTRA}`]],
+    ['una vacía', ['']],
+  ])('%s: tira SIN tocar la red (no se manda nada si no se pudo comprobar)', async (_nombre, claves) => {
+    await expect(buscarViajesPorClaves(claves)).rejects.toBeInstanceOf(DataRequestError);
+    expect(h.calls).toHaveLength(0);
+  });
+
+  it('una respuesta que no es una lista: tira (no se da por «no hay nada»)', async () => {
+    for (const respuesta of [null, { id: VIAJE_ID }, 'ok']) {
+      h.state.responder = () => ok(respuesta);
+      await expect(buscarViajesPorClaves([REF])).rejects.toBeInstanceOf(DataRequestError);
+    }
+  });
+
+  it('un error de la base o de la red tira tal cual y su texto no sale en un mensaje de la persona', async () => {
+    h.state.responder = () => fail('42501', 'permission denied for table viajes', 403);
+    const error = await buscarViajesPorClaves([REF]).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(DataRequestError);
+    expect(mapDataError(error)).not.toContain('permission denied');
+    h.state.responder = () => fail('', 'TypeError: Failed to fetch', 0);
+    await expect(buscarViajesPorClaves([REF])).rejects.toBeInstanceOf(DataRequestError);
   });
 });
 

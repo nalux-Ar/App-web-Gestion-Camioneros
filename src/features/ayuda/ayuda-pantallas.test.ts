@@ -9,6 +9,7 @@ import { ELEGIR_EL_VIAJE as BOTON_ELEGIR_EL_VIAJE } from '@/features/gastos/suma
 import { BOTON_ENTRADA_SUMAR_GASTOS } from '@/features/gastos/sumar-gastos-textos';
 import { REPORTAR_VISIBLE } from '@/features/reportar/reportar-config';
 import { ETIQUETAS_VISTA, TITULO_EN_QUE_GASTASTE, TITULO_GASTO_POR_CAMION } from '@/features/resumen/resumen-pantalla-textos';
+import { SEGUIR as SEGUIR_DEL_VIAJE } from '@/features/viajes/viaje-borrador-textos';
 import { BOTON_AGREGAR_KM, BOTON_AGREGAR_NOTA, BOTON_AGREGAR_PROBLEMA } from '@/features/viajes/viaje-pliegue';
 import { BOTON_CAMBIAR_FECHA } from '@/lib/fecha-plegada';
 import * as pantallas from './ayuda-pantallas';
@@ -120,10 +121,25 @@ describe('la ayuda para anotar un viaje: la pantalla por capas', () => {
     expect(punto).toMatch(/^En un viaje nuevo /);
   });
 
-  it('dice qué hace falta completar, que la fecha ya viene puesta, las dos formas de los km y que los km y la nota son opcionales', () => {
+  it('dice qué hace falta completar, que la fecha ya viene puesta, las dos formas de los km y que los km y la nota son opcionales (en un solo punto: para sumar el de lo no guardado se juntaron dos)', () => {
     expect(ayuda.puntos[0]).toBe('Completa el origen y el destino. La fecha ya viene puesta: toca «Cambiar» si fue otro día.');
-    expect(texto).toContain('el total del viaje o los dos números del tablero');
-    expect(texto).toContain('Los km y la nota son opcionales.');
+    const punto = ayuda.puntos.find((p) => p.includes('opcionales'));
+    expect(punto).toBe('Los km (el total o los del tablero) y la nota son opcionales: «Agregar kilómetros» y «Agregar nota».');
+    expect(punto).toContain('el total o los del tablero');
+    expect(punto).toContain(`«${BOTON_AGREGAR_KM}»`);
+    expect(punto).toContain(`«${BOTON_AGREGAR_NOTA}»`);
+    expect(ayuda.puntos).toHaveLength(5);
+  });
+
+  it('cuenta que lo que no se llegó a guardar queda 48 horas y se retoma con «Seguir» (el texto del botón de verdad de «Nuevo viaje»)', () => {
+    const punto = ayuda.puntos.find((p) => p.includes(`«${SEGUIR_DEL_VIAJE}»`));
+    expect(punto).toBe('Si no llegas a guardar un viaje nuevo, al volver toca «Seguir». Lo anotado se conserva 48 horas.');
+    expect(punto).toContain(`${VIGENCIA_BORRADOR_MS / 3_600_000} horas`);
+    // Esta ayuda también se abre en «Editar viaje», que no tiene nada de esto: el punto dice que vale para un viaje NUEVO (como el 2.º).
+    expect(punto).toMatch(/^Si no llegas a guardar un viaje nuevo, /);
+    // La ayuda del gasto conserva su propia frase (no se toca en este paso): la idea y el botón son los mismos.
+    expect(pantallas.AYUDA_GASTO_FORM.puntos).not.toContain(punto);
+    expect(pantallas.AYUDA_GASTO_FORM.puntos.some((p) => p.includes(`«${SEGUIR_DEL_VIAJE}»`) && p.includes('48 horas'))).toBe(true);
   });
 
   it('sin lo viejo: ni «recorridos» como opción ni «observaciones»', () => {

@@ -430,6 +430,51 @@ describe('crearViaje devuelve el id que dio la base', () => {
   });
 });
 
+describe('crearViaje de un viaje recuperado (sinActualizar)', () => {
+  const ID_DE_LA_BASE = '66666666-6666-4666-8666-666666666666';
+
+  it('creado = true: «creado», igual que siempre (una sola llamada, con la clave)', async () => {
+    const { io, crear, actualizar } = fakeIO(async () => ({ viajeId: ID_DE_LA_BASE, creado: true }));
+    const r = await crearViaje({ datos: datos({ ingreso: 500 }), clientRef: REF, sent: new Set(), io, sinActualizar: true });
+    expect(r).toStrictEqual({ resultado: 'creado', viajeId: ID_DE_LA_BASE });
+    expect(crear).toHaveBeenCalledTimes(1);
+    expect(crear.mock.calls[0]![0].p_client_ref).toBe(REF);
+    expect(actualizar).not.toHaveBeenCalled();
+  });
+
+  it('creado = false con lo MISMO que se mandó: NO es un éxito silencioso (en un viaje normal sí): «ya-existia» y sin UPDATE', async () => {
+    const { io, actualizar } = fakeIO(async () => ({ viajeId: ID_DE_LA_BASE, creado: false }));
+    const r = await crearViaje({ datos: datos(), clientRef: REF, sent: new Set(), io, sinActualizar: true });
+    expect(r).toStrictEqual({ resultado: 'ya-existia', viajeId: ID_DE_LA_BASE });
+    expect(actualizar).not.toHaveBeenCalled();
+    // Con la misma llamada y SIN el modo, sigue siendo «ya-guardado»: el modo normal no cambió.
+    const normal = fakeIO(async () => ({ viajeId: ID_DE_LA_BASE, creado: false }));
+    expect(await crearViaje({ datos: datos(), clientRef: REF, sent: new Set(), io: normal.io })).toStrictEqual({
+      resultado: 'ya-guardado',
+      viajeId: ID_DE_LA_BASE,
+    });
+  });
+
+  it('creado = false con OTROS datos mandados antes: tampoco actualiza (en un viaje normal sí); el viaje guardado queda como está', async () => {
+    const { io, actualizar } = fakeIO(async () => ({ viajeId: ID_DE_LA_BASE, creado: false }));
+    const r = await crearViaje({ datos: datos(), clientRef: REF, sent: new Set(['un envío anterior distinto']), io, sinActualizar: true });
+    expect(r).toStrictEqual({ resultado: 'ya-existia', viajeId: ID_DE_LA_BASE });
+    expect(actualizar).not.toHaveBeenCalled();
+    const normal = fakeIO(async () => ({ viajeId: ID_DE_LA_BASE, creado: false }));
+    expect((await crearViaje({ datos: datos(), clientRef: REF, sent: new Set(['otro']), io: normal.io })).resultado).toBe('ya-guardado-actualizado');
+    expect(normal.actualizar).toHaveBeenCalledTimes(1);
+  });
+
+  it('un error de la base se propaga tal cual (no se confunde con «ya existía»)', async () => {
+    const error = redCaida();
+    const { io, actualizar } = fakeIO(async () => {
+      throw error;
+    });
+    await expect(crearViaje({ datos: datos(), clientRef: REF, sent: new Set(), io, sinActualizar: true })).rejects.toBe(error);
+    expect(actualizar).not.toHaveBeenCalled();
+  });
+});
+
 describe('actualizarViaje', () => {
   it('reemplazo completo: pasa el camion_id del formulario y las entregas con/sin id', async () => {
     const { io, actualizar } = fakeIO();

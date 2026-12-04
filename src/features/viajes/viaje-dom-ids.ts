@@ -63,3 +63,6 @@ export function domIdOf(target: FocusRequest): string {
       return entregaDomId(target.key, target.field);
   }
 }
+
+/** El aviso de un viaje recuperado de un borrador (recibe el foco al abrirse y cuando se quitó algo al guardar). */
+export const RECUPERADO_DOM_ID = 'viaje-recuperado';

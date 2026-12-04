@@ -43,7 +43,7 @@ import { viajesKeys } from './viajes-keys';
  * También el Resumen: el ingreso, los km, la fecha y el camión de un viaje están en sus números (y borrarlo desvincula sus
  * gastos). La usan las tres mutaciones, siempre en `onSettled`.
  */
-function invalidarViajes(queryClient: QueryClient, tenantId: string) {
+export function invalidarViajes(queryClient: QueryClient, tenantId: string) {
   void queryClient.invalidateQueries({ queryKey: viajesKeys.lists(tenantId) });
   void queryClient.invalidateQueries({ queryKey: viajesKeys.vistas(tenantId) });
   void queryClient.invalidateQueries({ queryKey: devolucionesKeys.delosMeses(tenantId) });
@@ -72,13 +72,16 @@ export interface CrearViajeVariables {
   clientRef: string;
   /** Huellas de lo ya mandado con este `clientRef` (ver `crearViaje`). Se modifica. */
   sent: Set<string>;
+  /** Un viaje recuperado de un borrador: si la clave ya existía no se actualiza nada (ver `crearViaje`). */
+  sinActualizar?: boolean;
 }
 
 export function useCrearViaje() {
   const queryClient = useQueryClient();
   return useMutation<ViajeCreado, Error, CrearViajeVariables>({
     scope: { id: 'crear-viaje' },
-    mutationFn: ({ datos, clientRef, sent }) => crearViaje({ datos, clientRef, sent, io: viajeWriteIO }),
+    mutationFn: ({ datos, clientRef, sent, sinActualizar }) =>
+      crearViaje({ datos, clientRef, sent, io: viajeWriteIO, sinActualizar }),
     onSettled: (_resultado, error, { tenantId }) => invalidarTrasGuardar(queryClient, tenantId, error),
   });
 }

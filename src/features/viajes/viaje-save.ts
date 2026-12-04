@@ -156,8 +156,10 @@ export function fingerprintOf({ columns, entregas }: ViajeDatos): string {
  *   respuesta) y lo que se mandó antes es lo mismo que hay en pantalla. Éxito, no error.
  * - `ya-guardado-actualizado`: ya existía, pero el usuario cambió datos entre intentos: se actualizó con
  *   lo que hay en pantalla.
+ * - `ya-existia`: SOLO con `sinActualizar` (un viaje recuperado de un borrador): la base contestó que esa clave ya tenía un
+ *   viaje y NO se tocó nada. No es un éxito: quien llama tiene que decir «ya estaba guardado» y dejar que la persona lo revise.
  */
-export type CrearViajeResultado = 'creado' | 'ya-guardado' | 'ya-guardado-actualizado';
+export type CrearViajeResultado = 'creado' | 'ya-guardado' | 'ya-guardado-actualizado' | 'ya-existia';
 
 export interface ViajeCreado {
   resultado: CrearViajeResultado;
@@ -175,6 +177,12 @@ interface CrearViajeArgsFlow {
    */
   sent: Set<string>;
   io: ViajeWriteIO;
+  /**
+   * Un viaje RECUPERADO de un borrador: si la clave ya tenía un viaje (`creado = false`) NO se actualiza nada ni se da por bueno en
+   * silencio: lo guardado pudo ser de un intento anterior, con otros datos, o de otra ventana. Se devuelve `ya-existia`. Sin esto
+   * (un viaje nuevo) todo sigue exactamente igual.
+   */
+  sinActualizar?: boolean;
 }
 
 /**
@@ -190,14 +198,18 @@ interface CrearViajeArgsFlow {
  *    resultado queda igual a lo que se ve. Es conservador a propósito: si ese UPDATE falla (red), el
  *    próximo reintento vuelve a actualizar en vez de dar por bueno un estado que no se confirmó.
  *
+ * Con `sinActualizar` (un viaje recuperado de un borrador) `creado = false` es siempre `ya-existia`: ni el UPDATE ni el éxito
+ * silencioso valen, porque las huellas de lo mandado antes no sobreviven al borrador y no se sabe qué hay guardado.
+ *
  * Nunca upsert. Cualquier error se propaga tal cual (con su `code`) para que `mapDataError` lo traduzca.
  */
-export async function crearViaje({ datos, clientRef, sent, io }: CrearViajeArgsFlow): Promise<ViajeCreado> {
+export async function crearViaje({ datos, clientRef, sent, io, sinActualizar = false }: CrearViajeArgsFlow): Promise<ViajeCreado> {
   const fingerprint = fingerprintOf(datos);
   sent.add(fingerprint);
 
   const { viajeId, creado } = await io.crear(buildCrearArgs(datos, clientRef));
   if (creado) return { resultado: 'creado', viajeId };
+  if (sinActualizar) return { resultado: 'ya-existia', viajeId };
 
   const sameAsEverythingSent = sent.size === 1 && sent.has(fingerprint);
   if (sameAsEverythingSent) return { resultado: 'ya-guardado', viajeId };

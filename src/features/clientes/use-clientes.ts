@@ -20,13 +20,17 @@ import { clientesKeys } from './clientes-keys';
  * de entregas y devoluciones (misma key): se pide una sola vez.
  *
  * `enabled: false` para no pedirla cuando todavía no hace falta.
+ *
+ * `revisar: true` la vuelve a pedir al montar aunque la de la caché sea reciente: lo usa un viaje RECUPERADO de un borrador, que
+ * tiene que confirmar que sus clientes siguen existiendo. Sin eso es la de siempre (misma key y mismas opciones).
  */
-export function useClientes({ enabled = true }: { enabled?: boolean } = {}) {
+export function useClientes({ enabled = true, revisar = false }: { enabled?: boolean; revisar?: boolean } = {}) {
   const tenantId = useTenantId();
   return useQuery({
     queryKey: clientesKeys.list(tenantId),
     queryFn: ({ signal }) => fetchClientes(signal),
     enabled,
+    ...(revisar ? { staleTime: 0, refetchOnMount: 'always' as const } : {}),
   });
 }
 

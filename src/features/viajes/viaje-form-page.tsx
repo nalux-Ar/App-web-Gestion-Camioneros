@@ -15,6 +15,7 @@ import { useViaje, useViajesRecientes } from './use-viajes';
 import { ViajeFormulario } from './viaje-formulario';
 import { leerDesdeViaje, rutaDelViaje } from './viaje-navegacion';
 import { ViajeNoEncontrado } from './viaje-no-encontrado';
+import { ViajeNuevo } from './viaje-nuevo';
 import { sanitizeVolver } from './viajes-filters';
 
 interface ViajeFormPageProps {
@@ -26,6 +27,9 @@ interface ViajeFormPageProps {
  * sus entregas antes de mostrar el formulario, así el formulario se inicializa UNA vez con datos
  * completos y nunca se pisa lo que el usuario tipea. Los clientes los pide el propio formulario: su
  * carga no bloquea la pantalla (si falla, el error con "Reintentar" va dentro de la sección de entregas).
+ *
+ * El ALTA pasa por `ViajeNuevo` (si hay un viaje sin guardar, primero pregunta [Seguir] [Descartar]); la edición no lee, escribe ni
+ * borra ningún borrador.
  *
  * Volver: a la lista de Viajes con su mes (`state.volver`, saneado) o, si la edición se abrió desde el detalle de
  * ESTE viaje (`state.desdeViaje`, un uuid validado que además tiene que coincidir con el id de la URL), al detalle (con el
@@ -83,7 +87,8 @@ export function ViajeFormPage({ modo }: ViajeFormPageProps) {
       />
     );
   } else {
-    contenido = <ViajeFormulario volver={volver} />;
+    // El ALTA pasa por `ViajeNuevo` (si hay un viaje sin guardar, primero pregunta); la edición no toca ningún borrador.
+    contenido = <ViajeNuevo volver={volver} />;
   }
 
   return (

@@ -12,6 +12,8 @@ const hooks = vi.hoisted(() => ({
 
 vi.mock('@/features/viajes/use-viajes', () => hooks);
 vi.mock('@/features/viajes/viaje-formulario', () => ({ ViajeFormulario: () => null }));
+// El alta pasa por `ViajeNuevo` (pregunta por el borrador y necesita la sesión y el miembro, que acá no hay): también se reemplaza.
+vi.mock('@/features/viajes/viaje-nuevo', () => ({ ViajeNuevo: () => null }));
 vi.mock('@/features/clientes/use-clientes', () => ({ useClientes: () => ({}) }));
 vi.mock('@/features/camiones/use-camiones', () => ({ useCamiones: () => ({}) }));
 vi.mock('@/components/shared/page-header', () => ({ PageHeader: () => null }));
