@@ -57,6 +57,16 @@
        para el motivo de por qué en oscuro hace falta un valor bien distinto. */
     --destructive-text: 0 72% 48%;
 
+    /* Verde de "éxito" (hoy: las dos contraseñas coinciden). Fijo: NO
+       depende del acento personalizable (--primary) y se separa de él por
+       matiz (142 vs 37.7). Mismo patrón que el rojo: `--success` para
+       bordes/íconos y `--success-text` para texto sobre fondo. Contraste
+       medido (WCAG 2.x), claro: --success 4.88:1 contra --background y
+       4.97:1 contra --card (piso de borde: 3:1); --success-text 6.52:1 y
+       6.64:1 (piso de texto: 4.5:1). Lo vigila src/tokens-exito.test.ts. */
+    --success: 142 72% 29%;
+    --success-text: 142 72% 24%;
+
     --border: 40 10% 48%;
     --input: 40 10% 48%;
     --ring: 37.7 92.1% 50.2%;
@@ -116,6 +126,13 @@
        `text-destructive`, para texto de error sobre fondo. */
     --destructive-text: 0 72% 70%;
 
+    /* Verde de "éxito", oscuro (mismo criterio y valores que en .theme-auth;
+       ver el comentario de :root). Contraste medido: --success 5.80:1
+       contra --background y 5.50:1 contra --card (piso de borde: 3:1);
+       --success-text 10.37:1 y 9.84:1 (piso de texto: 4.5:1). */
+    --success: 142 55% 40%;
+    --success-text: 142 55% 60%;
+
     --border: 20 8% 38%;
     --input: 20 8% 38%;
     --ring: 37.7 92.1% 50.2%;
@@ -151,6 +168,10 @@
     --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 98%;
     --destructive-text: 0 72% 70%;
+    /* Verde de "éxito": iguales a los de .dark (acá también hay que
+       redeclararlos: el contenedor no hereda de :root, ver arriba). */
+    --success: 142 55% 40%;
+    --success-text: 142 55% 60%;
     --border: 20 8% 38%;
     --input: 20 8% 38%;
     --ring: 37.7 92.1% 50.2%;

@@ -39,6 +39,13 @@ export default {
           // DEFAULT para cumplir AA en modo oscuro. Ver src/index.css.
           text: 'hsl(var(--destructive-text) / <alpha-value>)',
         },
+        // Verde de éxito, fijo (no depende del acento). `success` para
+        // bordes e íconos; `success-text` para texto sobre fondo. Ver
+        // src/index.css.
+        success: {
+          DEFAULT: 'hsl(var(--success) / <alpha-value>)',
+          text: 'hsl(var(--success-text) / <alpha-value>)',
+        },
         muted: {
           DEFAULT: 'hsl(var(--muted) / <alpha-value>)',
           foreground: 'hsl(var(--muted-foreground) / <alpha-value>)',

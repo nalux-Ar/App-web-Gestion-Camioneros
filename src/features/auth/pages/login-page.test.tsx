@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { AuthApiError } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -100,5 +100,170 @@ describe('ingreso: el correo y «Olvidé mi contraseña»', () => {
     await escribir(clave(), 'una-clave');
     await enviar();
     expect(app.querySelector('[role="alert"]')!.textContent).toBe(NETWORK_ERROR_MESSAGE);
+  });
+});
+
+// Paso 6 (parte A): el correo viaja entre «Ingresar» y «¿Olvidaste tu contraseña?» por el `state` del enrutador (nunca por la URL ni el
+// storage), y la contraseña de ingreso arranca OCULTA con un botón de texto «Ver contraseña».
+const CORREO = 'persona@ejemplo.com';
+
+function Destino() {
+  const location = useLocation();
+  return (
+    <p data-testid="destino">{JSON.stringify({ pathname: location.pathname, search: location.search, hash: location.hash, state: location.state })}</p>
+  );
+}
+
+async function montarConEntrada(entrada: string | { pathname: string; state?: unknown }) {
+  await act(async () => root.unmount());
+  app.remove();
+  app = document.createElement('div');
+  document.body.appendChild(app);
+  root = createRoot(app);
+  await act(async () => {
+    root.render(
+      <MemoryRouter initialEntries={[entrada]}>
+        <Routes>
+          <Route path="/ingresar" element={<LoginPage />} />
+          <Route path="*" element={<Destino />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  });
+}
+
+const destino = () => JSON.parse(app.querySelector('[data-testid="destino"]')!.textContent!) as { pathname: string; search: string; hash: string; state: unknown };
+async function tocar(el: HTMLElement) {
+  await act(async () => el.click());
+}
+const botonVer = () => app.querySelector<HTMLButtonElement>('button[aria-pressed]')!;
+
+describe('ingreso: el correo que llega desde «¿Olvidaste tu contraseña?»', () => {
+  it('sin state el campo del correo arranca vacío', () => {
+    expect(correo().value).toBe('');
+  });
+
+  it('con el correo en el state, el campo arranca con él (sin espacios en los bordes)', async () => {
+    await montarConEntrada({ pathname: '/ingresar', state: { correo: `  ${CORREO} ` } });
+    expect(correo().value).toBe(CORREO);
+    expect(clave().value).toBe(''); // la contraseña nunca viaja
+  });
+
+  it.each<[string, unknown]>([
+    ['un número', { correo: 123 }],
+    ['un arreglo', { correo: [CORREO] }],
+    ['null', { correo: null }],
+    ['vacío', { correo: '' }],
+    ['solo espacios', { correo: '   ' }],
+    ['255 caracteres', { correo: `${'a'.repeat(255 - 12)}@ejemplo.com` }],
+    ['un state que es un texto suelto', CORREO],
+    ['un state sin la clave `correo`', { email: CORREO }],
+  ])('ignora una entrada inválida (%s)', async (_nombre, state) => {
+    await montarConEntrada({ pathname: '/ingresar', state });
+    expect(correo().value).toBe('');
+  });
+
+  it('NO lee el correo de la URL', async () => {
+    await montarConEntrada(`/ingresar?correo=${CORREO}&email=${CORREO}`);
+    expect(correo().value).toBe('');
+  });
+
+  it('lo que llega precargado se manda tal cual al ingresar', async () => {
+    h.signIn.mockResolvedValue({ error: null });
+    await montarConEntrada({ pathname: '/ingresar', state: { correo: CORREO } });
+    await escribir(clave(), 'ClaveDePrueba1');
+    await enviar();
+    expect(h.signIn).toHaveBeenCalledWith({ email: CORREO, password: 'ClaveDePrueba1', options: { captchaToken: undefined } });
+    expect(destino().pathname).toBe('/');
+  });
+});
+
+describe('ingreso: «Olvidé mi contraseña» lleva el correo ya escrito', () => {
+  it('el correo escrito viaja en el state (sin espacios en los bordes) y NO en la URL', async () => {
+    await montarConEntrada('/ingresar');
+    await escribir(correo(), `  ${CORREO}  `);
+    expect(enlaceOlvide().getAttribute('href')).toBe('/recuperar-contrasena');
+    await tocar(enlaceOlvide());
+    expect(destino()).toEqual({ pathname: '/recuperar-contrasena', search: '', hash: '', state: { correo: CORREO } });
+  });
+
+  it('sigue el correo mientras se escribe (se manda el último)', async () => {
+    await montarConEntrada('/ingresar');
+    await escribir(correo(), 'primero@ejemplo.com');
+    await escribir(correo(), 'segundo@ejemplo.com');
+    await tocar(enlaceOlvide());
+    expect(destino().state).toEqual({ correo: 'segundo@ejemplo.com' });
+  });
+
+  it('con el correo vacío no manda nada', async () => {
+    await montarConEntrada('/ingresar');
+    await tocar(enlaceOlvide());
+    expect(destino().pathname).toBe('/recuperar-contrasena');
+    expect(destino().state).toBeNull();
+  });
+
+  it('con el correo de solo espacios tampoco', async () => {
+    await montarConEntrada('/ingresar');
+    await escribir(correo(), '    ');
+    await tocar(enlaceOlvide());
+    expect(destino().state).toBeNull();
+  });
+
+  it('nunca manda la contraseña', async () => {
+    await montarConEntrada('/ingresar');
+    await escribir(correo(), CORREO);
+    await escribir(clave(), 'ClaveDePrueba1');
+    await tocar(enlaceOlvide());
+    expect(JSON.stringify(destino())).not.toContain('ClaveDePrueba1');
+  });
+
+  it('no guarda el correo en localStorage ni sessionStorage', async () => {
+    const guardar = vi.spyOn(Storage.prototype, 'setItem');
+    await montarConEntrada('/ingresar');
+    await escribir(correo(), CORREO);
+    await tocar(enlaceOlvide());
+    expect(guardar).not.toHaveBeenCalled();
+    guardar.mockRestore();
+  });
+
+  it('un correo de más de 254 caracteres no se manda', async () => {
+    await montarConEntrada('/ingresar');
+    await escribir(correo(), `${'a'.repeat(255 - 12)}@ejemplo.com`);
+    await tocar(enlaceOlvide());
+    expect(destino().state).toBeNull();
+  });
+});
+
+describe('ingreso: la contraseña con el botón «Ver contraseña»', () => {
+  it('arranca OCULTA y el botón dice «Ver contraseña»', () => {
+    expect(clave().type).toBe('password');
+    expect(botonVer().textContent).toBe('Ver contraseña');
+    expect(botonVer().getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('al tocarlo se ve («Ocultar contraseña») y al volver a tocarlo se oculta', async () => {
+    await tocar(botonVer());
+    expect(clave().type).toBe('text');
+    expect(botonVer().textContent).toBe('Ocultar contraseña');
+    expect(botonVer().getAttribute('aria-pressed')).toBe('true');
+    await tocar(botonVer());
+    expect(clave().type).toBe('password');
+  });
+
+  it('el campo lleva sin mayúscula inicial, sin autocorrección y sin corrector ortográfico', () => {
+    expect(clave().getAttribute('autocapitalize')).toBe('none');
+    expect(clave().getAttribute('autocorrect')).toBe('off');
+    expect(clave().getAttribute('spellcheck')).toBe('false');
+  });
+
+  it('en el ingreso NO se pinta de verde ni hay «Repite la contraseña»', () => {
+    expect(clave().className).not.toContain('border-success');
+    expect([...app.querySelectorAll('label')].map((l) => l.textContent)).not.toContain('Repite la contraseña');
+    expect(app.querySelector('[data-slot="password-match"]')).toBeNull();
+  });
+
+  it('el botón de ver es hermano del campo y «Olvidé mi contraseña» sigue después: no se pisan', () => {
+    expect(botonVer().compareDocumentPosition(enlaceOlvide()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(clave().compareDocumentPosition(botonVer()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

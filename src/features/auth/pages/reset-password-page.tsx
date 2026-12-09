@@ -11,9 +11,40 @@ import { clearRecoveryPending } from '@/lib/recovery-lock';
 import { useAuth } from '../use-auth';
 import { PasswordInput } from '../components/password-input';
 import { PasswordChecklist } from '../components/password-checklist';
+import { PasswordMatchMessage } from '../components/password-match-message';
 import { FormError } from '../components/form-error';
 import { mapAuthError } from '../auth-errors';
 import { isPasswordValid } from '../password';
+import { getPasswordMatchState } from '../password-match';
+import { usePasswordVisibility } from '../use-password-visibility';
+
+const CANCEL_FAILED_MESSAGE = 'No pudimos cancelar. Revisa tu conexión y prueba de nuevo.';
+
+/**
+ * Cierra la sesión de recuperación SOLO en este navegador (`scope: 'local'`) y dice si de verdad quedó cerrada. NUNCA tira.
+ * `signOut` con alcance local borra la sesión guardada aunque falle el pedido al servidor (sin señal, error 500); la única vez
+ * que devuelve un error SIN borrarla es cuando no se puede cargar la sesión (token vencido y el refresco falla sin señal), o
+ * si el storage está roto. Por eso, ante un error o un rechazo no se da nada por hecho: se mira qué quedó con `getSession()`
+ * (mismo criterio que `AuthProvider.signOut`). Cerrada = no tiró, no hay error y no hay sesión. Cualquier otra cosa
+ * (sesión viva, error al mirar, rechazo) cuenta como «sigue adentro».
+ */
+async function closeLocalSession(): Promise<boolean> {
+  let failed = false;
+  try {
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    failed = error !== null;
+  } catch {
+    failed = true;
+  }
+  if (!failed) return true;
+
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    return error === null && data.session === null;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * `src/lib/process-auth-redirect.ts` procesa el enlace del correo apenas
@@ -33,6 +64,9 @@ export function ResetPasswordPage() {
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Contraseña NUEVA: se ve de entrada (para revisarla mientras se escribe). Los dos campos comparten la visibilidad.
+  const claves = usePasswordVisibility(true);
+  const matchState = getPasswordMatchState(password, confirmPassword);
 
   if (status === 'loading') {
     return (
@@ -77,12 +111,25 @@ export function ResetPasswordPage() {
       return;
     }
 
+    // Los campos vuelven a type="password" ANTES de mandar la contraseña: así el celular puede ofrecer guardarla (mejor esfuerzo).
+    // Si falla, se restaura lo que se veía para que pueda corregir y reintentar.
+    const restoreVisibility = claves.hideForSubmit();
     setSubmitting(true);
-    const { error: updateError } = await supabase.auth.updateUser({ password });
+
+    // `updateUser` normalmente devuelve `{ error }`, pero si algo tira (red cortada, respuesta rota) tampoco puede quedar la
+    // pantalla en «Guardando…» para siempre: se captura igual que en «Crear cuenta».
+    let failure: unknown = null;
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      failure = updateError;
+    } catch (thrown) {
+      failure = thrown;
+    }
     setSubmitting(false);
 
-    if (updateError) {
-      setError(mapAuthError(updateError));
+    if (failure) {
+      restoreVisibility();
+      setError(mapAuthError(failure));
       return;
     }
 
@@ -92,18 +139,24 @@ export function ResetPasswordPage() {
     navigate('/', { replace: true });
   }
 
+  // Dentro no puede escapar ninguna excepción (`closeLocalSession` nunca tira), así que el `void` de abajo no deja rechazos sin
+  // manejar. Solo se termina la recuperación y se vuelve a «Ingresar» si la sesión QUEDÓ cerrada: si no, `/ingresar` rebotaría a
+  // la app y la persona quedaría adentro, sin haber elegido contraseña, con una sesión de recuperación viva. En ese caso se
+  // avisa, el marcador de recuperación se deja como está y los botones quedan activos para reintentar.
   async function handleCancel() {
     if (submitting || cancelling) return;
+    setError(null);
     setCancelling(true);
-    try {
-      // scope: 'local' = solo limpia el storage de este navegador, no
-      // depende de tener señal.
-      await supabase.auth.signOut({ scope: 'local' });
-    } finally {
-      clearRecoveryPending();
-      setCancelling(false);
-      navigate('/ingresar', { replace: true });
+    const closed = await closeLocalSession();
+    setCancelling(false);
+
+    if (!closed) {
+      setError(CANCEL_FAILED_MESSAGE);
+      return;
     }
+
+    clearRecoveryPending();
+    navigate('/ingresar', { replace: true });
   }
 
   return (
@@ -114,19 +167,35 @@ export function ResetPasswordPage() {
             alguien le manda a la víctima un enlace de recuperación propio,
             la sesión que se abre es la de la cuenta del atacante. Ver de
             qué cuenta es la contraseña que se está por elegir es lo que le
-            permite darse cuenta y presionar Cancelar. */}
+            permite darse cuenta y presionar «Cancelar y volver a ingresar». */}
         <CardDescription>
           {session.user.email ? (
             <>
               Vas a elegir la contraseña de <strong className="break-all">{session.user.email}</strong>. Si no es tu
-              cuenta, presiona Cancelar.
+              cuenta, presiona «Cancelar y volver a ingresar».
             </>
           ) : (
-            'Vas a elegir la contraseña de esta cuenta. Si no es tu cuenta, presiona Cancelar.'
+            'Vas a elegir la contraseña de esta cuenta. Si no es tu cuenta, presiona «Cancelar y volver a ingresar».'
           )}
         </CardDescription>
       </CardHeader>
       <form onSubmit={handleSubmit} noValidate>
+        {/* Campo de usuario SOLO para el administrador de contraseñas del navegador: así, al guardar la contraseña nueva, sabe
+            de qué cuenta es (el correo de la sesión). Fuera de la vista pero NO oculto con display:none (el navegador lo ignoraría);
+            de solo lectura, fuera del orden del teclado y escondido del lector de pantalla. Va antes de CardContent para no sumar
+            un hueco de `space-y` arriba del primer aviso. */}
+        {session.user.email && (
+          <input
+            type="email"
+            name="username"
+            autoComplete="username"
+            value={session.user.email}
+            readOnly
+            tabIndex={-1}
+            aria-hidden="true"
+            className="sr-only"
+          />
+        )}
         <CardContent className="space-y-4">
           <OfflineBanner />
           <FormError message={error} />
@@ -136,17 +205,26 @@ export function ResetPasswordPage() {
             onChange={setPassword}
             autoComplete="new-password"
             disabled={submitting || cancelling}
+            visibility={claves}
+            success={matchState === 'match'}
           />
           <PasswordChecklist password={password} />
-          <PasswordInput
-            label="Repite la contraseña"
-            value={confirmPassword}
-            onChange={setConfirmPassword}
-            autoComplete="new-password"
-            disabled={submitting || cancelling}
-          />
+          <div className="space-y-1.5">
+            <PasswordInput
+              label="Repite la contraseña"
+              value={confirmPassword}
+              onChange={setConfirmPassword}
+              autoComplete="new-password"
+              disabled={submitting || cancelling}
+              visibility={claves}
+              success={matchState === 'match'}
+            />
+            <PasswordMatchMessage state={matchState} />
+          </div>
         </CardContent>
-        <CardFooter className="flex flex-col gap-3">
+        {/* 24 px entre «Guardar contraseña» y «Cancelar y volver a ingresar»: un toque errado en el segundo gasta el enlace del
+            correo, que sirve una sola vez. */}
+        <CardFooter className="flex flex-col gap-6">
           <Button type="submit" size="lg" className="w-full" disabled={submitting || cancelling}>
             {submitting ? (
               <>
@@ -156,10 +234,11 @@ export function ResetPasswordPage() {
               'Guardar contraseña'
             )}
           </Button>
+          {/* El rótulo es largo: puede partirse en dos líneas (320 px de ancho con la letra grande) sin cortarse. */}
           <Button
             type="button"
-            variant="ghost"
-            className="w-full"
+            variant="outline"
+            className="h-auto min-h-12 w-full whitespace-normal py-2 text-center"
             disabled={submitting || cancelling}
             onClick={() => void handleCancel()}
           >
@@ -168,7 +247,7 @@ export function ResetPasswordPage() {
                 <Spinner /> Cancelando…
               </>
             ) : (
-              'Cancelar'
+              'Cancelar y volver a ingresar'
             )}
           </Button>
         </CardFooter>

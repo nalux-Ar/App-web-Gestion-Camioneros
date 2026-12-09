@@ -12,9 +12,12 @@ import { TURNSTILE_ENABLED } from '@/lib/turnstile-config';
 import { EmailField } from '../components/email-field';
 import { PasswordInput } from '../components/password-input';
 import { PasswordChecklist } from '../components/password-checklist';
+import { PasswordMatchMessage } from '../components/password-match-message';
 import { FormError } from '../components/form-error';
 import { mapAuthError } from '../auth-errors';
 import { isPasswordValid } from '../password';
+import { getPasswordMatchState } from '../password-match';
+import { usePasswordVisibility } from '../use-password-visibility';
 
 export function RegisterPage() {
   const navigate = useNavigate();
@@ -32,7 +35,9 @@ export function RegisterPage() {
   // token: el botón no exige verificación y no se manda captcha a Supabase.
   const captchaPending = TURNSTILE_ENABLED && !captchaToken;
 
-  const passwordsMatch = confirmPassword.length === 0 || password === confirmPassword;
+  // Contraseña NUEVA: se ve de entrada (para revisarla mientras se escribe). Los dos campos comparten la visibilidad.
+  const claves = usePasswordVisibility(true);
+  const matchState = getPasswordMatchState(password, confirmPassword);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -49,6 +54,9 @@ export function RegisterPage() {
       return;
     }
 
+    // Los campos vuelven a type="password" ANTES de mandar la contraseña: así el celular puede ofrecer guardarla (mejor esfuerzo).
+    // Si falla, se restaura lo que se veía para que pueda corregir y reintentar.
+    const restoreVisibility = claves.hideForSubmit();
     setSubmitting(true);
 
     let failure: unknown = null;
@@ -75,6 +83,7 @@ export function RegisterPage() {
     setSubmitting(false);
 
     if (failure) {
+      restoreVisibility();
       setError(mapAuthError(failure));
       return;
     }
@@ -144,6 +153,8 @@ export function RegisterPage() {
             onChange={setPassword}
             autoComplete="new-password"
             disabled={submitting}
+            visibility={claves}
+            success={matchState === 'match'}
           />
           <PasswordChecklist password={password} />
           <div className="space-y-1.5">
@@ -153,8 +164,10 @@ export function RegisterPage() {
               onChange={setConfirmPassword}
               autoComplete="new-password"
               disabled={submitting}
+              visibility={claves}
+              success={matchState === 'match'}
             />
-            {!passwordsMatch && <p className="text-base text-destructive-text">Las contraseñas no coinciden.</p>}
+            <PasswordMatchMessage state={matchState} />
           </div>
           <TurnstileWidget
             ref={captchaRef}

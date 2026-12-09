@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { MailCheck } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import { TURNSTILE_ENABLED } from '@/lib/turnstile-config';
 import { EmailField } from '../components/email-field';
 import { FormError } from '../components/form-error';
 import { isCaptchaError, isNetworkError, mapAuthError } from '../auth-errors';
+import { estadoConCorreo, leerCorreoDeState } from '../correo-en-transito';
 
 const GENERIC_SENT_MESSAGE =
   'Si ese correo tiene una cuenta en Elan, te enviamos un enlace para que elijas una contraseña nueva. Búscalo en Recibidos, Spam o Correo no deseado.';
@@ -26,7 +27,10 @@ const GENERIC_SENT_MESSAGE =
  * email existe.
  */
 export function ForgotPasswordPage() {
-  const [email, setEmail] = useState('');
+  const location = useLocation();
+  // El correo que ya escribió en «Ingresar» llega por el `state` del enrutador (nunca por la URL ni por el storage);
+  // `leerCorreoDeState` descarta todo lo que no sea un correo razonable (texto, de 1 a 254 caracteres).
+  const [email, setEmail] = useState(() => leerCorreoDeState(location.state));
   const [submitting, setSubmitting] = useState(false);
   const [retryableError, setRetryableError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -80,7 +84,11 @@ export function ForgotPasswordPage() {
           <CardDescription>{GENERIC_SENT_MESSAGE}</CardDescription>
         </CardHeader>
         <CardFooter className="justify-center">
-          <Link to="/ingresar" className="text-base text-primary underline-offset-4 hover:underline">
+          <Link
+            to="/ingresar"
+            state={estadoConCorreo(email)}
+            className="text-base text-primary underline-offset-4 hover:underline"
+          >
             Volver a ingresar
           </Link>
         </CardFooter>
@@ -122,7 +130,7 @@ export function ForgotPasswordPage() {
             )}
           </Button>
           <p className="text-center text-base text-muted-foreground">
-            <Link to="/ingresar" className="text-primary underline-offset-4 hover:underline">
+            <Link to="/ingresar" state={estadoConCorreo(email)} className="text-primary underline-offset-4 hover:underline">
               Volver a ingresar
             </Link>
           </p>

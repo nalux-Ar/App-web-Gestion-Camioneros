@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,13 +13,17 @@ import { EmailField } from '../components/email-field';
 import { PasswordInput } from '../components/password-input';
 import { FormError } from '../components/form-error';
 import { mapAuthError } from '../auth-errors';
+import { estadoConCorreo, leerCorreoDeState } from '../correo-en-transito';
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const redirectTo = getSafeRedirectPath(searchParams.get('volver'));
 
-  const [email, setEmail] = useState('');
+  // Si viene de «¿Olvidaste tu contraseña?» (botón «Volver a ingresar»), el correo que ya había escrito llega por el `state` del
+  // enrutador (nunca por la URL ni por el storage); `leerCorreoDeState` descarta todo lo que no sea un correo razonable.
+  const [email, setEmail] = useState(() => leerCorreoDeState(location.state));
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,10 +87,13 @@ export function LoginPage() {
               disabled={submitting}
             />
             {/* Un botón de 48 px, con el texto a 16 px y 16 px de aire sobre el campo (antes era un enlace de ≈20 px de alto,
-                pegado al campo). Sigue siendo un enlace (navega), con la forma de un botón. */}
+                pegado al campo). Sigue siendo un enlace (navega), con la forma de un botón. Lleva el correo ya escrito en el
+                `state` del enrutador (si hay uno) para que la pantalla siguiente no se lo pida de nuevo. */}
             <div className="flex justify-end">
               <Button asChild variant="outline">
-                <Link to="/recuperar-contrasena">Olvidé mi contraseña</Link>
+                <Link to="/recuperar-contrasena" state={estadoConCorreo(email)}>
+                  Olvidé mi contraseña
+                </Link>
               </Button>
             </div>
           </div>

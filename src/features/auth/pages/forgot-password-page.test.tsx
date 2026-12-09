@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { AuthApiError } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -79,5 +79,182 @@ describe('recuperar la contraseña', () => {
     await pedirEnlace();
     expect(app.querySelector('[role="alert"]')!.textContent).toBe(NETWORK_ERROR_MESSAGE);
     expect(app.textContent).not.toContain('Revisa tu correo');
+  });
+});
+
+// El correo que ya escribió en «Ingresar» llega por el `state` del enrutador (nunca por la URL ni por el storage) y arranca el campo;
+// «Volver a ingresar» (en el formulario y en «Revisa tu correo») lo devuelve a «Ingresar».
+const CORREO = 'persona@ejemplo.com';
+
+function Destino() {
+  const location = useLocation();
+  return (
+    <p data-testid="destino">{JSON.stringify({ pathname: location.pathname, search: location.search, hash: location.hash, state: location.state })}</p>
+  );
+}
+
+async function montarConEntrada(entrada: string | { pathname: string; state?: unknown }) {
+  await act(async () => root.unmount());
+  app.remove();
+  app = document.createElement('div');
+  document.body.appendChild(app);
+  root = createRoot(app);
+  await act(async () => {
+    root.render(
+      <MemoryRouter initialEntries={[entrada]}>
+        <Routes>
+          <Route path="/recuperar-contrasena" element={<ForgotPasswordPage />} />
+          <Route path="*" element={<Destino />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  });
+}
+
+const campoCorreo = () => app.querySelector<HTMLInputElement>('input[type="email"]')!;
+const enlaceVolver = () => [...app.querySelectorAll('a')].find((a) => a.textContent === 'Volver a ingresar')!;
+const destino = () => JSON.parse(app.querySelector('[data-testid="destino"]')!.textContent!) as { pathname: string; search: string; hash: string; state: unknown };
+
+async function escribirCorreo(valor: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(campoCorreo(), valor);
+    campoCorreo().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+async function tocar(el: HTMLElement) {
+  await act(async () => el.click());
+}
+async function enviarFormulario() {
+  await act(async () => {
+    app.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  for (let i = 0; i < 3; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+}
+
+describe('recuperar la contraseña: el correo precargado', () => {
+  it('sin state el campo arranca vacío', () => {
+    expect(campoCorreo().value).toBe('');
+  });
+
+  it('con el correo en el state, el campo arranca con él', async () => {
+    await montarConEntrada({ pathname: '/recuperar-contrasena', state: { correo: CORREO } });
+    expect(campoCorreo().value).toBe(CORREO);
+  });
+
+  it('le saca los espacios de los bordes', async () => {
+    await montarConEntrada({ pathname: '/recuperar-contrasena', state: { correo: `  ${CORREO} ` } });
+    expect(campoCorreo().value).toBe(CORREO);
+  });
+
+  it('acepta 254 caracteres', async () => {
+    const justo = `${'a'.repeat(254 - 12)}@ejemplo.com`; // 254 caracteres, a propósito un número literal
+    expect(justo).toHaveLength(254);
+    await montarConEntrada({ pathname: '/recuperar-contrasena', state: { correo: justo } });
+    expect(campoCorreo().value).toBe(justo);
+  });
+
+  it.each<[string, unknown]>([
+    ['un número', { correo: 123 }],
+    ['un arreglo', { correo: [CORREO] }],
+    ['un objeto', { correo: { valor: CORREO } }],
+    ['null', { correo: null }],
+    ['vacío', { correo: '' }],
+    ['solo espacios', { correo: '    ' }],
+    ['255 caracteres', { correo: `${'a'.repeat(255 - 12)}@ejemplo.com` }],
+    ['un state que es un texto suelto', CORREO],
+    ['un state sin la clave `correo`', { email: CORREO }],
+    ['un state vacío', {}],
+  ])('ignora una entrada inválida (%s): el campo arranca vacío', async (_nombre, state) => {
+    await montarConEntrada({ pathname: '/recuperar-contrasena', state });
+    expect(campoCorreo().value).toBe('');
+  });
+
+  it('NO lee el correo de la URL (?correo= / ?email=): solo del state', async () => {
+    await montarConEntrada(`/recuperar-contrasena?correo=${CORREO}&email=${CORREO}#${CORREO}`);
+    expect(campoCorreo().value).toBe('');
+  });
+
+  it('no guarda nada en localStorage ni sessionStorage (ni al montar, ni al enviar, ni al volver desde «Revisa tu correo»)', async () => {
+    const guardar = vi.spyOn(Storage.prototype, 'setItem');
+    h.reset.mockResolvedValue({ data: {}, error: null });
+    await montarConEntrada({ pathname: '/recuperar-contrasena', state: { correo: CORREO } });
+    await enviarFormulario();
+    await tocar(enlaceVolver());
+    expect(guardar).not.toHaveBeenCalled();
+    guardar.mockRestore();
+  });
+
+  it('tampoco al volver desde el formulario (sin haber pedido el enlace)', async () => {
+    const guardar = vi.spyOn(Storage.prototype, 'setItem');
+    await montarConEntrada({ pathname: '/recuperar-contrasena', state: { correo: CORREO } });
+    await escribirCorreo('otra@ejemplo.com');
+    await tocar(enlaceVolver());
+    expect(destino().state).toEqual({ correo: 'otra@ejemplo.com' });
+    expect(guardar).not.toHaveBeenCalled();
+    guardar.mockRestore();
+  });
+
+  it('el pedido de enlace usa el correo precargado (sin espacios) y vuelve a esta misma pantalla', async () => {
+    h.reset.mockResolvedValue({ data: {}, error: null });
+    await montarConEntrada({ pathname: '/recuperar-contrasena', state: { correo: CORREO } });
+    await enviarFormulario();
+    expect(h.reset).toHaveBeenCalledWith(CORREO, { redirectTo: `${window.location.origin}/restablecer-contrasena`, captchaToken: undefined });
+  });
+
+  it('el correo precargado se puede cambiar antes de pedir el enlace', async () => {
+    h.reset.mockResolvedValue({ data: {}, error: null });
+    await montarConEntrada({ pathname: '/recuperar-contrasena', state: { correo: CORREO } });
+    await escribirCorreo('otra@ejemplo.com');
+    await enviarFormulario();
+    expect(h.reset).toHaveBeenCalledWith('otra@ejemplo.com', expect.anything());
+  });
+});
+
+describe('recuperar la contraseña: «Volver a ingresar» devuelve el correo', () => {
+  it('desde el formulario: lleva a «Ingresar» con el correo que haya en el campo, en el state y no en la URL', async () => {
+    await montarConEntrada({ pathname: '/recuperar-contrasena', state: { correo: CORREO } });
+    await escribirCorreo(`  otra@ejemplo.com `);
+    await tocar(enlaceVolver());
+    expect(destino()).toEqual({ pathname: '/ingresar', search: '', hash: '', state: { correo: 'otra@ejemplo.com' } });
+  });
+
+  it('con el campo vacío no manda nada (state vacío)', async () => {
+    await montarConEntrada('/recuperar-contrasena');
+    await tocar(enlaceVolver());
+    expect(destino().pathname).toBe('/ingresar');
+    expect(destino().state).toBeNull();
+  });
+
+  it('con el campo de solo espacios tampoco', async () => {
+    await montarConEntrada('/recuperar-contrasena');
+    await escribirCorreo('   ');
+    await tocar(enlaceVolver());
+    expect(destino().state).toBeNull();
+  });
+
+  it('el enlace no lleva el correo en el href', async () => {
+    await montarConEntrada('/recuperar-contrasena');
+    await escribirCorreo(CORREO);
+    expect(enlaceVolver().getAttribute('href')).toBe('/ingresar');
+  });
+
+  it('desde «Revisa tu correo» también lo devuelve', async () => {
+    h.reset.mockResolvedValue({ data: {}, error: null });
+    await montarConEntrada('/recuperar-contrasena');
+    await escribirCorreo(CORREO);
+    await enviarFormulario();
+    expect(app.textContent).toContain('Revisa tu correo');
+    expect(app.querySelector('input')).toBeNull();
+    expect(enlaceVolver().getAttribute('href')).toBe('/ingresar');
+    await tocar(enlaceVolver());
+    expect(destino()).toEqual({ pathname: '/ingresar', search: '', hash: '', state: { correo: CORREO } });
+  });
+
+  it('desde «Revisa tu correo» con el correo precargado (sin haber tocado el campo)', async () => {
+    h.reset.mockResolvedValue({ data: {}, error: null });
+    await montarConEntrada({ pathname: '/recuperar-contrasena', state: { correo: CORREO } });
+    await enviarFormulario();
+    await tocar(enlaceVolver());
+    expect(destino().state).toEqual({ correo: CORREO });
   });
 });
