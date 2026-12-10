@@ -37,7 +37,7 @@ export function ResultadoDelMes({ mes, mensual }: { mes: YearMonth; mensual: Con
           accionSinResultado={
             <Link
               to={`/viajes${filtroToSearch({ mes, vista: 'viajes' })}`}
-              className="-mx-2 inline-flex min-h-11 items-center gap-1 rounded-md px-2 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="-mx-2 inline-flex min-h-12 items-center gap-1 rounded-md px-2 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {TEXTO_VER_VIAJES_DEL_MES}
               <ChevronRight className="size-4" aria-hidden="true" />

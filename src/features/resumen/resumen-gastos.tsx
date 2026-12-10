@@ -197,7 +197,7 @@ function DetalleGastosVarios({ mes, consulta, conTitulo = false }: VariosDelMes 
             <p data-gastos-varios-mas="" className="text-base text-muted-foreground">
               <Link
                 to={`/gastos${filtroToSearch({ mes, categoriaId: GASTOS_VARIOS_CATEGORIA_ID })}`}
-                className="-mx-1 inline-flex min-h-11 items-center rounded-md px-1 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="-mx-1 inline-flex min-h-12 items-center rounded-md px-1 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {textoYMasEnGastos(faltan)}
               </Link>

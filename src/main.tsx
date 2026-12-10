@@ -7,7 +7,7 @@ import { DEFAULT_THEME, applyAccentColor, applyTheme, resetAccentColor } from '.
 import { clearCachedThemePreference, readCachedThemePreference } from './lib/theme-cache';
 import { processAuthRedirect, type AuthRedirectResult } from './lib/process-auth-redirect';
 import { clearRecoveryPending, isRecoveryPending } from './lib/recovery-lock';
-import { supabase } from './lib/supabase';
+import { closeLocalSession } from './lib/close-local-session';
 
 /**
  * Aplica la última preferencia CONOCIDA (tema + acento) antes del primer
@@ -70,24 +70,28 @@ async function bootstrap(container: HTMLElement) {
   // falló (vencido/ya usado), también se cierra: el marcador viejo sigue
   // siendo una recuperación abandonada.
   if (isRecoveryPending() && !redirectResult.recoveryPending) {
-    try {
-      // scope: 'local' = cierra solo la sesión de este navegador. Si hay
-      // señal, además la revoca en el servidor; si no hay, supabase-js
-      // (auth-js 2.117, _signOut) igual borra la sesión local y devuelve
-      // el error de red, así que no depende de tener señal.
-      await supabase.auth.signOut({ scope: 'local' });
-      // El marcador solo se limpia si el signOut realmente pasó: si
-      // fallara (storage bloqueado, error inesperado), es más seguro
-      // dejarlo pendiente y que RecoveryGuard (src/app/guards.tsx) mande
-      // igual a /restablecer-contrasena en cuanto la app arranque — ahí
-      // el botón "Cancelar" puede resolverlo a mano — que asumir que la
-      // sesión de recuperación quedó cerrada cuando en realidad no.
-      clearRecoveryPending();
-      resetAccentColor();
-      applyTheme(DEFAULT_THEME);
-      clearCachedThemePreference();
-    } catch {
-      // Ver comentario de arriba: no limpiamos nada acá a propósito.
+    // Mismo control que «Cancelar y volver a ingresar» en Restablecer
+    // (src/lib/close-local-session.ts): scope 'local' cierra solo la sesión
+    // de este navegador y, si `signOut` devuelve un error o tira, se mira
+    // con `getSession()` si de verdad quedó cerrada. El caso que importa:
+    // token vencido y sin señal, donde `signOut` devuelve error SIN borrar
+    // la sesión. Nunca tira.
+    const closed = await closeLocalSession();
+    // El marcador solo se limpia si la sesión quedó cerrada de verdad: si
+    // no, es más seguro dejarlo pendiente y que RecoveryGuard
+    // (src/app/guards.tsx) mande igual a /restablecer-contrasena en cuanto
+    // la app arranque — ahí «Cancelar y volver a ingresar» puede
+    // resolverlo a mano — que asumir que la sesión de recuperación quedó
+    // cerrada cuando en realidad sigue viva.
+    if (closed) {
+      try {
+        clearRecoveryPending();
+        resetAccentColor();
+        applyTheme(DEFAULT_THEME);
+        clearCachedThemePreference();
+      } catch {
+        // <App/> se monta igual (ver arriba).
+      }
     }
   }
 

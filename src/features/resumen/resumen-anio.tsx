@@ -195,7 +195,7 @@ function DetalleMesPorMes({ anio, enCurso, meses, filas }: Omit<MesPorMesProps, 
         <Link
           to={`/resumen${resumenFiltroToSearch(filtroEnVista({ vista: 'anio', anio }, 'mes'))}`}
           replace
-          className="-mx-1 inline-flex min-h-11 items-center rounded-md px-1 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="-mx-1 inline-flex min-h-12 items-center rounded-md px-1 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {IR_A_LA_VISTA_MES}
         </Link>

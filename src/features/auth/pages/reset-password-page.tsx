@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { OfflineBanner } from '@/components/shared/offline-banner';
 import { Spinner } from '@/components/shared/spinner';
+import { closeLocalSession } from '@/lib/close-local-session';
 import { supabase } from '@/lib/supabase';
 import { clearRecoveryPending } from '@/lib/recovery-lock';
 import { useAuth } from '../use-auth';
@@ -19,32 +20,6 @@ import { getPasswordMatchState } from '../password-match';
 import { usePasswordVisibility } from '../use-password-visibility';
 
 const CANCEL_FAILED_MESSAGE = 'No pudimos cancelar. Revisa tu conexión y prueba de nuevo.';
-
-/**
- * Cierra la sesión de recuperación SOLO en este navegador (`scope: 'local'`) y dice si de verdad quedó cerrada. NUNCA tira.
- * `signOut` con alcance local borra la sesión guardada aunque falle el pedido al servidor (sin señal, error 500); la única vez
- * que devuelve un error SIN borrarla es cuando no se puede cargar la sesión (token vencido y el refresco falla sin señal), o
- * si el storage está roto. Por eso, ante un error o un rechazo no se da nada por hecho: se mira qué quedó con `getSession()`
- * (mismo criterio que `AuthProvider.signOut`). Cerrada = no tiró, no hay error y no hay sesión. Cualquier otra cosa
- * (sesión viva, error al mirar, rechazo) cuenta como «sigue adentro».
- */
-async function closeLocalSession(): Promise<boolean> {
-  let failed = false;
-  try {
-    const { error } = await supabase.auth.signOut({ scope: 'local' });
-    failed = error !== null;
-  } catch {
-    failed = true;
-  }
-  if (!failed) return true;
-
-  try {
-    const { data, error } = await supabase.auth.getSession();
-    return error === null && data.session === null;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * `src/lib/process-auth-redirect.ts` procesa el enlace del correo apenas

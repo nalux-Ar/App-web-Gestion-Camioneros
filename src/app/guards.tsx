@@ -4,6 +4,7 @@ import { Navigate, useLocation } from 'react-router';
 import { FullScreenLoader } from '@/components/shared/full-screen-loader';
 import { ErrorRetry } from '@/components/shared/error-retry';
 import { useAuth } from '@/features/auth/use-auth';
+import { puedeHaberSesionGuardada } from '@/features/borrador/borrador-almacen';
 import { useMember } from '@/features/member/use-member';
 import { clearRecoveryPending, useRecoveryPending } from '@/lib/recovery-lock';
 
@@ -23,6 +24,15 @@ const RESET_PASSWORD_PATH = '/restablecer-contrasena';
  * Si el marcador quedó pendiente pero ya no hay sesión (venció sola, se
  * cerró en otra pestaña, etc.) no hay nada que proteger: se limpia el
  * marcador huérfano y se deja pasar como cualquier usuario sin sesión.
+ * PERO solo si de verdad no queda una sesión guardada
+ * (`puedeHaberSesionGuardada`): sin señal y con el token vencido,
+ * `getSession()` contesta «sin sesión» aunque la sesión de recuperación
+ * siga guardada, y al volver la señal supabase-js la refresca sola. Si el
+ * marcador se borrara ahí, esa sesión volvería sin el candado y daría
+ * acceso a toda la app sin haber elegido contraseña. Mientras pueda haber
+ * una sesión guardada el marcador se queda: sin sesión visible la persona
+ * ve «Ingresar» como siempre, y si la sesión vuelve, este guard la manda a
+ * `/restablecer-contrasena`.
  *
  * A propósito NO bloquea el render con un loader propio mientras
  * `status === 'loading'` (a diferencia de los guards de abajo): este
@@ -39,7 +49,7 @@ export function RecoveryGuard({ children }: { children: ReactNode }) {
   const pending = useRecoveryPending();
 
   useEffect(() => {
-    if (status === 'ready' && pending && !session) {
+    if (status === 'ready' && pending && !session && !puedeHaberSesionGuardada()) {
       clearRecoveryPending();
     }
   }, [status, pending, session]);
