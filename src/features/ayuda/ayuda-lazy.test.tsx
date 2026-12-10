@@ -51,3 +51,14 @@ describe('carga diferida de la ayuda', () => {
     expect(app.querySelector('[role="dialog"]')).toBeNull();
   });
 });
+
+describe('precarga de la ayuda', () => {
+  it('si un trozo no baja, la carga rechaza (la precarga lo toma y sigue) y se puede pedir de nuevo', async () => {
+    const { CARGAS_DE_AYUDA } = await import('./ayuda-lazy');
+    expect(CARGAS_DE_AYUDA).toHaveLength(3);
+    for (const precargar of CARGAS_DE_AYUDA) {
+      await expect(precargar()).rejects.toThrow();
+      await expect(precargar()).rejects.toThrow(); // no quedó guardado el fallo: lo intenta otra vez
+    }
+  });
+});

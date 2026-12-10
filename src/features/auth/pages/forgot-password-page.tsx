@@ -17,6 +17,11 @@ import { estadoConCorreo, leerCorreoDeState } from '../correo-en-transito';
 const GENERIC_SENT_MESSAGE =
   'Si ese correo tiene una cuenta en Elan, te enviamos un enlace para que elijas una contraseña nueva. Búscalo en Recibidos, Spam o Correo no deseado.';
 
+/** Pedir el enlace dos veces invalida el primero, y Gmail junta los dos correos (iguales) en una conversación y esconde el
+ *  contenido repetido del segundo detrás de «•••». No dice nada sobre si el correo tiene cuenta. */
+const AVISO_CORREO_MAS_NUEVO =
+  'Si pides el enlace otra vez, usa solo el correo más nuevo. En Gmail puede quedar escondido debajo del anterior: toca los tres puntitos (•••).';
+
 /**
  * Por diseño, este formulario muestra SIEMPRE el mismo resultado exista o
  * no una cuenta con ese email (evita que alguien use el formulario para
@@ -82,6 +87,7 @@ export function ForgotPasswordPage() {
           <MailCheck className="size-10 text-primary" aria-hidden="true" />
           <CardTitle className="text-2xl">Revisa tu correo</CardTitle>
           <CardDescription>{GENERIC_SENT_MESSAGE}</CardDescription>
+          <p className="text-base text-muted-foreground">{AVISO_CORREO_MAS_NUEVO}</p>
         </CardHeader>
         <CardFooter className="justify-center">
           <Link

@@ -42,6 +42,24 @@ const h = vi.hoisted(() => {
 const reportar = vi.hoisted(() => ({ visible: false }));
 
 vi.mock('@/lib/supabase', () => ({ supabase: { from: h.from, rpc: h.rpc } }));
+
+// La precarga en segundo plano no corre en estas pruebas (bajaría todas las pantallas fuera de turno): se prueba aparte
+// (`precarga-pantallas.test.ts`) y acá solo se mira QUIÉN la arranca (el AppShell, no las pantallas de acceso).
+const precarga = vi.hoisted(() => ({ iniciar: vi.fn() }));
+vi.mock('@/app/precarga-pantallas', () => ({ iniciarPrecargaDePantallas: precarga.iniciar }));
+
+// Una pantalla (Viajes) cuyo código «no baja» cuando `codigo.falla` está en true: el acceso al export tira dentro del
+// `import()` real del router, igual que un archivo que no se pudo descargar.
+const codigo = vi.hoisted(() => ({ falla: false }));
+vi.mock('@/features/viajes/viajes-page', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/features/viajes/viajes-page')>();
+  return {
+    get ViajesPage() {
+      if (codigo.falla) throw new Error('chunk no disponible');
+      return real.ViajesPage;
+    },
+  };
+});
 vi.mock('@/features/reportar/reportar-config', () => ({
   get REPORTAR_VISIBLE() {
     return reportar.visible;
@@ -207,6 +225,8 @@ async function mount(path: string, conSesion = true) {
 }
 
 beforeEach(() => {
+  codigo.falla = false;
+  precarga.iniciar.mockClear();
   reportar.visible = false; // el estado por defecto; los bloques de Reportar lo fijan a propósito
   h.calls.length = 0;
   installResponder();
@@ -976,7 +996,7 @@ describe('router: Reportar un problema ENCENDIDO (con el interruptor en `true`)'
 
   it('desde la tarjeta de Configuración: la pantalla es la de ANTES de Configuración (Configuración no cuenta)', async () => {
     await mount('/clientes');
-    await until(() => h1() === 'Clientes');
+    await until(() => h1() === 'Viajes');
     await tocar(document.querySelector<HTMLAnchorElement>('header a[aria-label="Configuración"]'));
     await until(() => [...document.querySelectorAll('main a')].some((a) => a.textContent?.includes('Reportar un problema')));
     await tocar([...document.querySelectorAll<HTMLAnchorElement>('main a')].find((a) => a.textContent?.includes('Reportar un problema')));
@@ -985,5 +1005,53 @@ describe('router: Reportar un problema ENCENDIDO (con el interruptor en `true`)'
     await tocar(botonEnviar());
     await until(() => pedidosDeReportes().length > 0);
     expect((pedidosDeReportes()[0]!.ops.find((o) => o.m === 'insert')!.args[0] as Record<string, unknown>).pantalla).toBe('/clientes');
+  });
+});
+
+describe('router: moverse sin señal', () => {
+  const alerta = () => document.querySelector('[role="alert"]');
+  const boton = (texto: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === texto);
+
+  it('dentro de la app (con sesión y miembro) el AppShell arranca la precarga, una vez por montaje', async () => {
+    await mount('/');
+    await until(() => h1().startsWith('Hola'));
+    expect(precarga.iniciar).toHaveBeenCalledTimes(1);
+  });
+
+  it('en las pantallas de acceso (Ingresar) NO se arranca la precarga', async () => {
+    await mount('/ingresar', false);
+    await until(() => document.querySelector('form') !== null);
+    expect(precarga.iniciar).not.toHaveBeenCalled();
+  });
+
+  it('con sesión pero sin miembro (Bienvenida) tampoco', async () => {
+    h.state.responder = (call) => (call.table === 'miembros' ? ok(null) : ok([]));
+    await mount('/');
+    await settle(6);
+    expect(precarga.iniciar).not.toHaveBeenCalled();
+  });
+
+  // OJO: usa Viajes porque ninguna otra prueba de este archivo la abrió antes (la carga bien hecha queda guardada para todo el archivo).
+  it('si el código de una pantalla no baja (sin señal), el aviso sale DENTRO del layout: encabezado y menú a la vista, y «Reintentar» la abre sin recargar', async () => {
+    await mount('/');
+    await until(() => h1().startsWith('Hola'));
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    codigo.falla = true;
+    await act(async () => {
+      document.querySelector<HTMLAnchorElement>('nav a[href="/viajes"]')!.click();
+    });
+    await until(() => alerta() !== null);
+    expect(alerta()!.textContent).toContain('No hay señal. Esta pantalla no se pudo abrir. Cuando vuelva la señal, toca «Reintentar».');
+    expect(document.querySelector('header')).not.toBeNull();
+    expect(document.querySelectorAll('nav a').length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain('Algo salió mal');
+    codigo.falla = false;
+    await act(async () => {
+      boton('Reintentar')!.click();
+    });
+    await until(() => h1() === 'Viajes');
+    expect(h1()).toBe('Viajes');
+    expect(alerta()).toBeNull();
+    errorSpy.mockClear(); // React anota en la consola el error que atrapó el límite: esperado en esta prueba
   });
 });

@@ -1,73 +1,40 @@
-import { lazy } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 
 import { AuthShell } from '@/features/auth/components/auth-shell';
 import { AppShell } from '@/features/layout/app-shell';
 import { REPORTAR_VISIBLE } from '@/features/reportar/reportar-config';
 import { RecoveryGuard, RequireAuth, RequireGuest, RequireMember, RequireNoMember } from './guards';
+import {
+  CamionesPage,
+  CamionFormPage,
+  ClienteDetallePage,
+  ClienteFormPage,
+  ClientesPage,
+  ConfiguracionPage,
+  DevolucionFormPage,
+  ForgotPasswordPage,
+  GastoFormPage,
+  GastosPage,
+  InicioPage,
+  LoginPage,
+  QuitarGastosPage,
+  RegisterPage,
+  ReportarPage,
+  ResetPasswordPage,
+  ResumenPage,
+  SumarAViajePage,
+  SumarGastosPage,
+  ViajeDetallePage,
+  ViajeFormPage,
+  ViajesPage,
+  WelcomePage,
+} from './pantallas';
 
-// Code-splitting por página: react + react-dom + react-router + el cliente
-// de Supabase ya pesan lo suyo en el chunk principal (hace falta todo eso
-// para saber, ANTES de mostrar cualquier pantalla, si hay sesión). Lo que
-// sí se puede diferir es el código de cada pantalla en sí: nadie necesita
-// el formulario de "restablecer contraseña" ni la del Resumen en la
-// carga inicial. Con esto el camionero baja menos JS de entrada, que
-// importa con mala señal. Los límites de Suspense viven en AuthShell y
-// AppShell (no acá arriba), para que el header/placa del logo no
-// desaparezcan mientras carga el chunk de la pantalla.
-const LoginPage = lazy(() => import('@/features/auth/pages/login-page').then((m) => ({ default: m.LoginPage })));
-const RegisterPage = lazy(() =>
-  import('@/features/auth/pages/register-page').then((m) => ({ default: m.RegisterPage })),
-);
-const ForgotPasswordPage = lazy(() =>
-  import('@/features/auth/pages/forgot-password-page').then((m) => ({ default: m.ForgotPasswordPage })),
-);
-const ResetPasswordPage = lazy(() =>
-  import('@/features/auth/pages/reset-password-page').then((m) => ({ default: m.ResetPasswordPage })),
-);
-const WelcomePage = lazy(() =>
-  import('@/features/onboarding/welcome-page').then((m) => ({ default: m.WelcomePage })),
-);
-const InicioPage = lazy(() => import('@/features/home/inicio-page').then((m) => ({ default: m.InicioPage })));
-const ResumenPage = lazy(() => import('@/features/resumen/resumen-page').then((m) => ({ default: m.ResumenPage })));
-const ViajesPage = lazy(() => import('@/features/viajes/viajes-page').then((m) => ({ default: m.ViajesPage })));
-const ViajeFormPage = lazy(() =>
-  import('@/features/viajes/viaje-form-page').then((m) => ({ default: m.ViajeFormPage })),
-);
-const ViajeDetallePage = lazy(() =>
-  import('@/features/viajes/viaje-detalle-page').then((m) => ({ default: m.ViajeDetallePage })),
-);
-const DevolucionFormPage = lazy(() =>
-  import('@/features/devoluciones/devolucion-form-page').then((m) => ({ default: m.DevolucionFormPage })),
-);
-const SumarGastosPage = lazy(() =>
-  import('@/features/gastos/sumar-gastos-page').then((m) => ({ default: m.SumarGastosPage })),
-);
-const QuitarGastosPage = lazy(() =>
-  import('@/features/gastos/quitar-gastos-page').then((m) => ({ default: m.QuitarGastosPage })),
-);
-const SumarAViajePage = lazy(() =>
-  import('@/features/gastos/sumar-a-viaje-page').then((m) => ({ default: m.SumarAViajePage })),
-);
-const GastosPage = lazy(() => import('@/features/gastos/gastos-page').then((m) => ({ default: m.GastosPage })));
-const GastoFormPage = lazy(() =>
-  import('@/features/gastos/gasto-form-page').then((m) => ({ default: m.GastoFormPage })),
-);
-const ClientesPage = lazy(() => import('@/features/clientes/clientes-page').then((m) => ({ default: m.ClientesPage })));
-const ClienteDetallePage = lazy(() =>
-  import('@/features/clientes/cliente-detalle-page').then((m) => ({ default: m.ClienteDetallePage })),
-);
-const ClienteFormPage = lazy(() =>
-  import('@/features/clientes/cliente-form-page').then((m) => ({ default: m.ClienteFormPage })),
-);
-const CamionesPage = lazy(() => import('@/features/camiones/camiones-page').then((m) => ({ default: m.CamionesPage })));
-const CamionFormPage = lazy(() =>
-  import('@/features/camiones/camion-form-page').then((m) => ({ default: m.CamionFormPage })),
-);
-const ConfiguracionPage = lazy(() =>
-  import('@/features/configuracion/configuracion-page').then((m) => ({ default: m.ConfiguracionPage })),
-);
-const ReportarPage = lazy(() => import('@/features/reportar/reportar-page').then((m) => ({ default: m.ReportarPage })));
+// Code-splitting por página: react + react-dom + react-router + el cliente de Supabase ya pesan lo suyo en el chunk
+// principal (hace falta todo eso para saber, ANTES de mostrar cualquier pantalla, si hay sesión). Lo que sí se difiere es
+// el código de cada pantalla en sí: ver `./pantallas.tsx` (carga con reintento, sin `React.lazy`) y
+// `./precarga-pantallas.ts` (las baja en segundo plano). Los límites de Suspense y de error de carga viven en AuthShell y
+// AppShell (no acá arriba), para que el header/placa del logo no desaparezcan mientras carga el chunk de la pantalla.
 
 /** `/reportes?mes=2026-08` -> `/resumen?mes=2026-08` (con `replace`: el "atrás" no vuelve a la ruta vieja). La búsqueda pasa tal
  *  cual: la valida la pantalla (`readResumenFiltro`). */

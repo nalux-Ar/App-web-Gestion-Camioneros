@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { Outlet } from 'react-router';
 
 import logoLogin from '@/assets/branding/logo-login.webp';
+import { LimitePantalla } from '@/components/shared/limite-pantalla';
 import { Spinner } from '@/components/shared/spinner';
 
 /**
@@ -28,16 +29,18 @@ export function AuthShell() {
             del chunk de cada pantalla (login/registro/etc, ver
             src/app/router.tsx): solo el contenido de la tarjeta muestra el
             loader, no toda la pantalla. */}
-        <Suspense
-          fallback={
-            <div className="flex justify-center py-10" role="status" aria-live="polite">
-              <Spinner className="size-8 text-primary" />
-              <span className="sr-only">Cargando…</span>
-            </div>
-          }
-        >
-          <Outlet />
-        </Suspense>
+        <LimitePantalla volverA="/ingresar">
+          <Suspense
+            fallback={
+              <div className="flex justify-center py-10" role="status" aria-live="polite">
+                <Spinner className="size-8 text-primary" />
+                <span className="sr-only">Cargando…</span>
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
+        </LimitePantalla>
       </div>
     </div>
   );

@@ -258,3 +258,52 @@ describe('recuperar la contraseña: «Volver a ingresar» devuelve el correo', (
     expect(destino().state).toEqual({ correo: CORREO });
   });
 });
+
+describe('recuperar la contraseña: «usa el correo más nuevo»', () => {
+  const AVISO =
+    'Si pides el enlace otra vez, usa solo el correo más nuevo. En Gmail puede quedar escondido debajo del anterior: toca los tres puntitos (•••).';
+
+  it('en «Revisa tu correo» agrega, VISIBLE, el párrafo con el texto exacto, después del mensaje de siempre', async () => {
+    h.reset.mockResolvedValue({ data: {}, error: null });
+    await pedirEnlace();
+    const parrafos = [...app.querySelectorAll('p, div')].filter((el) => el.textContent === AVISO && el.children.length === 0);
+    expect(parrafos).toHaveLength(1);
+    const aviso = parrafos[0];
+    expect(aviso.tagName).toBe('P');
+    expect(aviso.className).not.toMatch(/sr-only|hidden/);
+    expect(aviso.hasAttribute('aria-hidden')).toBe(false);
+    // Va DESPUÉS del mensaje genérico, que no cambió.
+    const texto = app.textContent ?? '';
+    expect(texto.indexOf(MENSAJE)).toBeGreaterThan(-1);
+    expect(texto.indexOf(AVISO)).toBeGreaterThan(texto.indexOf(MENSAJE));
+  });
+
+  it('el mensaje genérico NO cambia (sigue sin revelar si el correo tiene cuenta)', async () => {
+    h.reset.mockResolvedValue({ data: {}, error: null });
+    await pedirEnlace();
+    expect(app.textContent).toContain(MENSAJE);
+    // Es un elemento aparte, con SOLO el mensaje de siempre: el texto nuevo no se mezcla con él.
+    expect([...app.querySelectorAll('div')].some((el) => el.children.length === 0 && el.textContent === MENSAJE)).toBe(true);
+  });
+
+  it('sale igual aunque el servidor diga que no hay cuenta (no sirve para averiguar qué correos existen)', async () => {
+    h.reset.mockResolvedValue({ data: null, error: new AuthApiError('User not found', 400, 'user_not_found') });
+    await pedirEnlace();
+    expect(app.textContent).toContain(AVISO);
+  });
+
+  it('NO aparece en el formulario (antes de pedir el enlace)', () => {
+    expect(app.textContent).not.toContain('correo más nuevo');
+    expect(app.textContent).not.toContain('tres puntitos');
+  });
+
+  it('NO aparece cuando el pedido falla por falta de señal (no se mandó ningún correo)', async () => {
+    h.reset.mockRejectedValue(new TypeError('Failed to fetch'));
+    await pedirEnlace();
+    expect(app.textContent).not.toContain('correo más nuevo');
+  });
+
+  it('habla en «tú» (nada de voseo)', () => {
+    expect(AVISO).not.toMatch(/\b(pedí|usá|tocá)\b/);
+  });
+});

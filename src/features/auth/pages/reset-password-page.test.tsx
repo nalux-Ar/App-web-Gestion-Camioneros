@@ -163,6 +163,35 @@ describe('Restablecer: antes de mostrar el formulario', () => {
   });
 });
 
+describe('Restablecer: «usa el correo más nuevo»', () => {
+  const AVISO = 'Si pediste más de un enlace, usa el correo más nuevo.';
+
+  it('en la tarjeta de enlace vencido o ya usado agrega el texto exacto, sin cambiar lo demás', async () => {
+    await montar({ session: null });
+    const parrafos = [...app.querySelectorAll('p')].filter((p) => p.textContent === AVISO);
+    expect(parrafos).toHaveLength(1);
+    expect(parrafos[0].className).not.toMatch(/sr-only|hidden/);
+    expect(app.textContent).toContain('El enlace venció o ya se usó');
+    expect(app.textContent).toContain('Pide un enlace nuevo para elegir tu contraseña.');
+    expect(app.querySelector('a')!.textContent).toBe('Pedir un enlace nuevo');
+    expect(app.querySelector('a')!.getAttribute('href')).toBe('/recuperar-contrasena');
+  });
+
+  it('NO aparece mientras se comprueba el enlace', async () => {
+    await montar({ status: 'loading', session: null });
+    expect(app.textContent).not.toContain('correo más nuevo');
+  });
+
+  it('NO aparece en el formulario con sesión', async () => {
+    await montar();
+    expect(app.textContent).not.toContain('correo más nuevo');
+  });
+
+  it('habla en «tú» (nada de voseo)', () => {
+    for (const voseo of ['pedí', 'usá']) expect(AVISO).not.toContain(voseo);
+  });
+});
+
 describe('Restablecer: con sesión', () => {
   it('dice de QUÉ cuenta es la contraseña (el correo completo) y cita el botón por su nombre exacto', async () => {
     await montar();

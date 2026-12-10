@@ -86,6 +86,7 @@ export function ResetPasswordPage() {
           <AlertTriangle className="size-10 text-destructive" aria-hidden="true" />
           <CardTitle className="text-2xl">El enlace venció o ya se usó</CardTitle>
           <CardDescription>Pide un enlace nuevo para elegir tu contraseña.</CardDescription>
+          <p className="text-base text-muted-foreground">Si pediste más de un enlace, usa el correo más nuevo.</p>
         </CardHeader>
         <CardFooter className="justify-center">
           <Button asChild size="lg">

@@ -1,6 +1,8 @@
-import { Suspense } from 'react';
+import { Suspense, useEffect } from 'react';
 import { Outlet } from 'react-router';
 
+import { iniciarPrecargaDePantallas } from '@/app/precarga-pantallas';
+import { LimitePantalla } from '@/components/shared/limite-pantalla';
 import { Spinner } from '@/components/shared/spinner';
 import { DisparadorTourDiferido } from '@/features/ayuda/ayuda-lazy';
 import { useRegistrarUltimaPantalla } from '@/features/reportar/use-registrar-ultima-pantalla';
@@ -16,22 +18,29 @@ import { BottomNav } from './bottom-nav';
 export function AppShell() {
   // Para "Reportar un problema": en qué pantalla se estaba (src/features/reportar/ultima-pantalla.ts).
   useRegistrarUltimaPantalla();
+  // Ya con sesión y miembro: baja en segundo plano el código de las demás pantallas, para poder moverse sin señal (una sola vez).
+  useEffect(() => {
+    iniciarPrecargaDePantallas();
+  }, []);
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <Header />
       <div className="mx-auto flex w-full max-w-5xl flex-1">
         <SidebarNav />
         <main className="min-w-0 flex-1 px-4 py-6 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:pb-8">
-          <Suspense
-            fallback={
-              <div className="flex justify-center py-16" role="status" aria-live="polite">
-                <Spinner className="size-8 text-primary" />
-                <span className="sr-only">Cargando…</span>
-              </div>
-            }
-          >
-            <Outlet />
-          </Suspense>
+          {/* Si el código de una pantalla no baja (sin señal), el aviso sale ACÁ, con el encabezado y el menú a la vista. */}
+          <LimitePantalla volverA="/">
+            <Suspense
+              fallback={
+                <div className="flex justify-center py-16" role="status" aria-live="polite">
+                  <Spinner className="size-8 text-primary" />
+                  <span className="sr-only">Cargando…</span>
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
+          </LimitePantalla>
         </main>
       </div>
       <BottomNav />
