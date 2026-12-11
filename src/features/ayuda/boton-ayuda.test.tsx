@@ -179,6 +179,14 @@ describe('BotonAyuda en Inicio: "Ver el recorrido otra vez" dentro de la hoja', 
     instantes.length = 0;
   });
 
+  it('el botón del recorrido puede partir su texto y ocupa todo el ancho (con letra grande no se pasa del borde)', async () => {
+    await render(<BotonAyuda ayuda={AYUDA_INICIO} dataAyuda="ayuda-inicio" conRecorrido />);
+    await abrir();
+    const clases = boton(RECORRIDO)!.className;
+    expect(clases).toContain('w-full');
+    expect(clases).toContain('whitespace-normal');
+  });
+
   it('está al final de la hoja, con los puntos antes', async () => {
     await render(<BotonAyuda ayuda={AYUDA_INICIO} dataAyuda="ayuda-inicio" conRecorrido />);
     await abrir();

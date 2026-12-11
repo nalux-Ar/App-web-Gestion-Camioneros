@@ -212,7 +212,7 @@ export function ConfiguracionPage() {
           <CardDescription>El color de los botones principales y los detalles de la app.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div
               aria-hidden="true"
               className="h-12 w-12 shrink-0 rounded-md border-2 border-border"
@@ -225,7 +225,7 @@ export function ConfiguracionPage() {
               onChange={(event) => applyValidColor(event.target.value)}
               className="h-12 w-16 shrink-0 cursor-pointer rounded-md border border-input bg-transparent p-1"
             />
-            <div className="flex-1 space-y-1">
+            <div className="min-w-32 flex-1 basis-32 space-y-1">
               <Label htmlFor="color-acento-hex" className="sr-only">
                 Código de color (hex)
               </Label>

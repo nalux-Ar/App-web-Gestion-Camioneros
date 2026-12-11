@@ -26,6 +26,11 @@ import { PRIMARY_NAV_ITEMS } from './nav-items';
  * ítem) y el rótulo lleva `max-w-full`: si en un equipo muy angosto (320px)
  * o con otra tipografía no entra, se recorta con "…" en vez de pisar al
  * vecino.
+ *
+ * Los ítems son `flex-auto` (no `flex-1`): cada uno parte del ancho de su
+ * rótulo y se reparte lo que sobra. Con letra grande (130 %) "Resumen" y
+ * "Clientes" toman más lugar que "Inicio" y entran enteros a 320 y 360 px;
+ * con `flex-1` todos medían lo mismo y esos dos se cortaban.
  */
 export function BottomNav() {
   return (
@@ -36,7 +41,7 @@ export function BottomNav() {
     >
       <ul className="flex">
         {PRIMARY_NAV_ITEMS.map((item) => (
-          <li key={item.to} className="min-w-0 flex-1">
+          <li key={item.to} className="min-w-0 flex-auto">
             <NavLink
               to={item.to}
               end={item.to === '/'}

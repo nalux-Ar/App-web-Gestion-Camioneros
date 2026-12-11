@@ -60,7 +60,7 @@ export function MonthPicker({ value, onChange, allowFuture = false, className }:
         <ChevronLeft aria-hidden="true" />
       </Button>
 
-      <p aria-live="polite" className="min-w-0 flex-1 truncate text-center text-base font-semibold capitalize">
+      <p aria-live="polite" className="min-w-0 flex-1 break-words text-center text-base font-semibold capitalize leading-tight">
         {formatMonthLabel(value)}
       </p>
 

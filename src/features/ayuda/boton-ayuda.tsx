@@ -64,6 +64,7 @@ export function BotonAyuda({ ayuda, dataAyuda, conRecorrido = false, className }
                 <Button
                   type="button"
                   variant="outline"
+                  className="h-auto min-h-12 w-full whitespace-normal"
                   onClick={() => {
                     recorridoPendiente.current = true;
                     setAbierta(false);

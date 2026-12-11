@@ -61,12 +61,12 @@ describe('barra inferior (celular)', () => {
     }
   });
 
-  it('cada ítem es de 64 px de alto como mínimo (≥ 48 px) y los 5 se reparten el ancho por igual (sin padding que le robe lugar al rótulo)', async () => {
+  it('cada ítem es de 64 px de alto como mínimo (≥ 48 px) y los 5 toman ancho según su rótulo (flex-auto) (sin padding que le robe lugar al rótulo)', async () => {
     await render();
     for (const a of enlaces()) {
       expect(a.className).toContain('min-h-16');
       expect(a.className).not.toMatch(/\bpx-\d/);
-      expect(a.parentElement!.className).toContain('flex-1');
+      expect(a.parentElement!.className).toContain('flex-auto');
     }
   });
 
