@@ -977,17 +977,21 @@ describe('«Quitar gastos del viaje»: el tope de 100 por vez', () => {
   }, 60_000);
 
   it('el tope nunca se pasa aunque se marque a mano toda la lista de 150: quedan marcados los primeros 100 que se tocaron y el resto apagado', async () => {
+    // La más pesada del archivo (150 toques de a uno, y cada uno vuelve a dibujar la lista entera): sola tarda unos 40 s y con la
+    // suite entera en paralelo pasó los 60 s, de ahí su tiempo máximo holgado.
     db.gastos = muchos(150);
     await mount();
     for (let n = 1; n <= 150; n += 1) await act(async () => casillaN(n).click());
     await settle(4);
     expect(marcadas()).toHaveLength(100);
+    expect(casillas().filter((c) => !c.checked).every((c) => c.disabled)).toBe(true); // el resto (las 50 sin marcar), apagado
+    expect(casillas().filter((c) => c.disabled)).toHaveLength(50); // y solo esas: las marcadas se pueden desmarcar
     expect(botonQuitar().textContent).toBe('Quitar 100 gastos del viaje');
     await tocar(botonQuitar());
     expect(idsEnviados()[0]).toHaveLength(100);
     expect(idsEnviados()[0]![0]).toBe(G(1));
     expect(idsEnviados()[0]![99]).toBe(G(100));
-  }, 60_000);
+  }, 180_000);
 
   it('la tarjeta del celular tiene más aire debajo de la lista con el máximo marcado (lleva una línea más) y el aire de siempre sin él', async () => {
     db.gastos = muchos(MAX_GASTOS_POR_VEZ + 1);
