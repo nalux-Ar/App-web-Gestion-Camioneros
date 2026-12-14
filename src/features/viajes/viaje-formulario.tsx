@@ -6,6 +6,7 @@ import { FechaPlegada } from '@/components/shared/fecha-plegada';
 import { NumberField } from '@/components/shared/number-field';
 import { Pliegue } from '@/components/shared/pliegue';
 import { SubmitBar } from '@/components/shared/submit-bar';
+import { NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { TextareaField } from '@/components/shared/textarea-field';
 import { Input } from '@/components/ui/input';
 import { FieldShell } from '@/components/shared/field-shell';
@@ -804,6 +805,8 @@ export function ViajeFormulario({ viaje, volver, desdeDetalle = false, desdeClie
   return (
     <div className="space-y-8">
       <form onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-6">
+        {/* Con la cuenta «solo para mirar» «Guardar» queda desactivado: esto explica por qué, arriba, donde se ve sin bajar. */}
+        <NotaSoloLectura />
         {/* Durante un envío no se muestra: ese envío todavía puede terminar guardando. Si el formulario sigue, aparece al terminar. */}
         {delBorrador?.perdido === true && !pending ? <AvisoDeOtraVentana onReabrir={delBorrador.onReabrir} /> : null}
 

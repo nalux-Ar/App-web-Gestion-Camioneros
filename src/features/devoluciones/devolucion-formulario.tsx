@@ -5,6 +5,7 @@ import { ChoiceGroup } from '@/components/shared/choice-group';
 import { ConfirmDelete } from '@/components/shared/confirm-delete';
 import { SelectField, type SelectGroup } from '@/components/shared/select-field';
 import { SubmitBar } from '@/components/shared/submit-bar';
+import { NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { TextareaField } from '@/components/shared/textarea-field';
 import type { DesdeCliente } from '@/features/clientes/cliente-navegacion';
 import type { ClienteOpcion } from '@/features/clientes/cliente-nombre';
@@ -226,6 +227,8 @@ export function DevolucionFormulario({
   return (
     <div className="space-y-8">
       <form onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-5">
+        {/* Con la cuenta «solo para mirar» «Guardar» queda desactivado: esto explica por qué, arriba, donde se ve sin bajar. */}
+        <NotaSoloLectura />
         <ChoiceGroup
           id="devolucion-motivo"
           legend="Motivo"

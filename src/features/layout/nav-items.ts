@@ -1,4 +1,4 @@
-import { BarChart3, Home, Package, Settings, Truck, Users } from 'lucide-react';
+import { BarChart3, CreditCard, Home, Package, Settings, Truck, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export interface NavItem {
@@ -34,4 +34,11 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
  */
 export const CONFIGURACION_ITEM: NavItem = { to: '/configuracion', label: 'Configuración', icon: Settings, ayuda: 'nav-configuracion' };
 
-export const ALL_NAV_ITEMS: readonly NavItem[] = [...PRIMARY_NAV_ITEMS, CONFIGURACION_ITEM];
+/**
+ * «Suscripción» (el cobro): igual que Configuración, no entra en la barra de abajo. En el celular va como botón del header, AL LADO
+ * del engranaje (ver Header); en escritorio, como ítem de la barra lateral, justo antes de Configuración. Sin `data-ayuda`: ningún
+ * paso del recorrido la señala.
+ */
+export const SUSCRIPCION_ITEM: NavItem = { to: '/suscripcion', label: 'Suscripción', icon: CreditCard };
+
+export const ALL_NAV_ITEMS: readonly NavItem[] = [...PRIMARY_NAV_ITEMS, SUSCRIPCION_ITEM, CONFIGURACION_ITEM];

@@ -3,12 +3,12 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { CheckCircle2, ChevronRight, Info, Pencil, Truck, X } from 'lucide-react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { InlineError } from '@/components/shared/inline-error';
 import { ListSkeleton } from '@/components/shared/list-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
 import { VolverLink } from '@/components/shared/volver-link';
 import { AYUDA_CLIENTE_DETALLE } from '@/features/ayuda/ayuda-pantallas';
+import { BotonDeCarga, NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { MOTIVO_LABELS } from '@/features/devoluciones/constants';
 import { estadoEditarDesdeCliente, rutaDelViaje, rutaEditarDevolucion } from '@/features/viajes/viaje-navegacion';
 import { AVISO_AUTOCIERRE_MS } from '@/lib/avisos';
@@ -205,11 +205,10 @@ function DatosDelCliente({ cliente, volver }: { cliente: ClienteDetalle; volver:
         </dl>
       )}
 
-      <Button asChild variant="outline" className="w-full sm:w-auto">
-        <Link to={rutaEditarCliente(cliente.id)} state={{ volver }}>
-          <Pencil aria-hidden="true" /> Editar cliente
-        </Link>
-      </Button>
+      <BotonDeCarga to={rutaEditarCliente(cliente.id)} state={{ volver }} variant="outline" className="w-full sm:w-auto">
+        <Pencil aria-hidden="true" /> Editar cliente
+      </BotonDeCarga>
+      <NotaSoloLectura />
     </section>
   );
 }

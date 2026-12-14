@@ -29,6 +29,7 @@ import { useMember } from '@/features/member/use-member';
 import { ReportarCard } from '@/features/reportar/reportar-card';
 import { REPORTAR_VISIBLE } from '@/features/reportar/reportar-config';
 import { CerrarSesion } from './cerrar-sesion';
+import { TarjetaCuentas } from '@/features/suscripcion/tarjeta-cuentas';
 import { NombreCard } from './nombre-card';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
@@ -162,6 +163,9 @@ export function ConfiguracionPage() {
 
       {/* El acceso a la pantalla de Camiones (no hay ítem en la barra de abajo). */}
       <CamionesCard />
+
+      {/* Solo para la dueña de la plataforma (`soy_admin_elan()`): el acceso a sus cuentas. Para el resto no dibuja nada. */}
+      <TarjetaCuentas />
 
       <Card>
         <CardHeader>

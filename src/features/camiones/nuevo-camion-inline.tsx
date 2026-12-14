@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { InlineError } from '@/components/shared/inline-error';
 import { Spinner } from '@/components/shared/spinner';
 import { useTenantId } from '@/features/member/use-tenant-id';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
 import { useSubmitFeedback } from '@/lib/use-submit-feedback';
 import type { CamionDeLista } from './camion';
 import { estadoInicialAltaCamion, type AltaCamionEstado } from './camion-alta';
@@ -42,6 +43,8 @@ interface NuevoCamionInlineProps {
  */
 export function NuevoCamionInline({ idPrefix, esElPrimero, onListo }: NuevoCamionInlineProps) {
   const tenantId = useTenantId();
+  // Con la cuenta «solo para mirar» no se agrega ni se reactiva un camión (la explicación va arriba del formulario que lo contiene).
+  const soloLectura = useSoloLectura();
   const crear = useCrearCamion();
   const cambiarActiva = useCambiarActivaCamion();
   const { run, pending, error, retryable, clearError } = useSubmitFeedback({ context: GUARDAR_CAMION_CONTEXT });
@@ -160,7 +163,7 @@ export function NuevoCamionInline({ idPrefix, esElPrimero, onListo }: NuevoCamio
           <p className="text-base font-medium">
             Ya tienes un camión con esa patente ({formatearPatente(archivado.patente)}), pero ya no lo usas.
           </p>
-          <Button ref={reactivarRef} type="button" variant="outline" disabled={pending} aria-busy={pending} onClick={() => void reactivar()}>
+          <Button ref={reactivarRef} type="button" variant="outline" disabled={pending || soloLectura} aria-busy={pending} onClick={() => void reactivar()}>
             {pending ? 'Reactivando…' : 'Reactivarlo y usarlo'}
           </Button>
         </div>
@@ -169,7 +172,7 @@ export function NuevoCamionInline({ idPrefix, esElPrimero, onListo }: NuevoCamio
       {error ? <InlineError message={error} onRetry={retryable ? () => void crearCamion() : undefined} retrying={pending} /> : null}
 
       {!archivado ? (
-        <Button type="button" disabled={pending} aria-busy={pending} onClick={() => void crearCamion()}>
+        <Button type="button" disabled={pending || soloLectura} aria-busy={pending} onClick={() => void crearCamion()}>
           {pending ? (
             <>
               <Spinner /> Cargando…

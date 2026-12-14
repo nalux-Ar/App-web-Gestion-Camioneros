@@ -1191,7 +1191,7 @@ describe('«Sumar gastos que ya cargué»: errores y «Reintentar»', () => {
     await mount();
     await tocar(casilla('peaje norte'));
     await tocar(botonSumar());
-    expect(mensajes()).toEqual(['Tu cuenta está en modo de solo lectura: por ahora no se pueden guardar cambios.']);
+    expect(mensajes()).toEqual(['Tu suscripción venció. Puedes ver tus datos, pero para cargar o cambiar algo tienes que pagar la suscripción.']);
     expect(botonReintentar()).toBeUndefined();
     expect(bodyText()).not.toContain('secreto_interno');
     expect(marcadas()).toHaveLength(1); // lo marcado se conserva
@@ -1202,7 +1202,7 @@ describe('«Sumar gastos que ya cargué»: errores y «Reintentar»', () => {
     await mount();
     await tocar(casilla('peaje norte'));
     await tocar(botonSumar());
-    expect(mensajes()[0]).toContain('solo lectura');
+    expect(mensajes()[0]).toContain('Tu suscripción venció');
     expect(botonReintentar()).toBeUndefined();
   });
 

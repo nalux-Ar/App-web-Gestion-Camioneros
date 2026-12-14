@@ -1824,7 +1824,7 @@ describe('«Sumar varios a un viaje»: errores y «Reintentar»', () => {
     await mount();
     await hastaElegirViaje(['peaje norte'], 'Rosario');
     await tocar(botonSumar());
-    expect(mensajes()[0]).toBe('Tu cuenta está en modo de solo lectura: por ahora no se pueden guardar cambios.');
+    expect(mensajes()[0]).toBe('Tu suscripción venció. Puedes ver tus datos, pero para cargar o cambiar algo tienes que pagar la suscripción.');
     expect(botonReintentar()).toBeUndefined();
   });
 

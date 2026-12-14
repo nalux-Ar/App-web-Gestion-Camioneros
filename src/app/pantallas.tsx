@@ -152,6 +152,18 @@ export const ConfiguracionPage = pantalla(
     ),
   ),
 );
+export const SuscripcionPage = pantalla(
+  crearPantalla(() =>
+    import('@/features/suscripcion/suscripcion-page').then(
+      (m) => m.SuscripcionPage,
+    ),
+  ),
+);
+export const CuentasPage = pantalla(
+  crearPantalla(() =>
+    import('@/features/suscripcion/cuentas-page').then((m) => m.CuentasPage),
+  ),
+);
 export const ReportarPage = pantalla(
   crearPantalla(() =>
     import('@/features/reportar/reportar-page').then((m) => m.ReportarPage),

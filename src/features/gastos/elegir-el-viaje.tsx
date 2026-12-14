@@ -3,6 +3,7 @@ import { Check, Info, Route } from 'lucide-react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FixedActionBar } from '@/components/shared/fixed-action-bar';
 import { InlineError } from '@/components/shared/inline-error';
@@ -74,6 +75,8 @@ interface ElegirElViajeProps {
  */
 export function ElegirElViaje({ marcados, total, mesInicial, camiones, ocupado, pending, error, retryable, onEnviar }: ElegirElViajeProps) {
   useScrollToTopOnMount();
+  // Con la cuenta «solo para mirar» el botón que guarda queda desactivado (la explicación va arriba, junto al título de la pantalla).
+  const soloLectura = useSoloLectura();
   const nombreDelGrupo = useId();
   const [mes, setMes] = useState<YearMonth>(mesInicial);
   const [viajeId, setViajeId] = useState<string | null>(null);
@@ -220,7 +223,7 @@ export function ElegirElViaje({ marcados, total, mesInicial, camiones, ocupado, 
         type="button"
         size="lg"
         className="h-auto min-h-14 w-full whitespace-normal py-2 text-center"
-        disabled={ocupado || viajeElegido === null || cantidad === 0}
+        disabled={ocupado || viajeElegido === null || cantidad === 0 || soloLectura}
         aria-busy={ocupado}
         onClick={() => void onEnviar(viajeElegido)}
       >

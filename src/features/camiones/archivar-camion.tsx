@@ -4,6 +4,7 @@ import { Archive, ArchiveRestore } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { InlineError } from '@/components/shared/inline-error';
 import { Spinner } from '@/components/shared/spinner';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
 import { useSubmitFeedback } from '@/lib/use-submit-feedback';
 import { UNICO_ACTIVO_MESSAGE } from './camion-alta';
 import { ARCHIVAR_CAMION_CONTEXT } from './constants';
@@ -27,6 +28,8 @@ export function ArchivarCamion({ activa, esUnicoActivo, onCambiar }: ArchivarCam
   const [confirmando, setConfirmando] = useState(false);
   const { run, pending, error, retryable, clearError } = useSubmitFeedback({ context: ARCHIVAR_CAMION_CONTEXT });
   const cancelarRef = useRef<HTMLButtonElement>(null);
+  // Con la cuenta «solo para mirar» no se archiva ni se reactiva (la explicación va arriba del formulario).
+  const soloLectura = useSoloLectura();
 
   // Al pedir la confirmación, el foco va a "Cancelar" (la opción segura).
   useEffect(() => {
@@ -42,7 +45,7 @@ export function ArchivarCamion({ activa, esUnicoActivo, onCambiar }: ArchivarCam
       <div className="space-y-3">
         <p className="text-base text-muted-foreground">Ya no usas este camión: no se puede elegir en viajes ni gastos nuevos.</p>
         {error ? <InlineError message={error} onRetry={retryable ? () => void cambiar(true) : undefined} retrying={pending} /> : null}
-        <Button type="button" variant="outline" disabled={pending} aria-busy={pending} onClick={() => void cambiar(true)}>
+        <Button type="button" variant="outline" disabled={pending || soloLectura} aria-busy={pending} onClick={() => void cambiar(true)}>
           {pending ? <Spinner className="size-4" /> : <ArchiveRestore aria-hidden="true" />} Reactivar camión
         </Button>
       </div>
@@ -55,7 +58,7 @@ export function ArchivarCamion({ activa, esUnicoActivo, onCambiar }: ArchivarCam
 
   if (!confirmando) {
     return (
-      <Button type="button" variant="outline" onClick={() => setConfirmando(true)}>
+      <Button type="button" variant="outline" disabled={soloLectura} onClick={() => setConfirmando(true)}>
         <Archive aria-hidden="true" /> Ya no uso este camión
       </Button>
     );

@@ -1,4 +1,4 @@
-import { act, type ComponentType } from 'react';
+import { act, type ComponentType, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +13,9 @@ vi.mock('@/features/reportar/use-registrar-ultima-pantalla', () => ({ useRegistr
 vi.mock('./header', () => ({ Header: () => <header id="encabezado">Encabezado</header> }));
 vi.mock('./sidebar-nav', () => ({ SidebarNav: () => null }));
 vi.mock('./bottom-nav', () => ({ BottomNav: () => <nav id="menu">Menú</nav> }));
+// El cobro (aviso de la suscripción y su provider) pide datos a la base: acá no importa, se reemplaza por piezas vacías.
+vi.mock('@/features/suscripcion/aviso-suscripcion', () => ({ AvisoSuscripcion: () => null }));
+vi.mock('@/features/suscripcion/suscripcion-provider', () => ({ SuscripcionProvider: ({ children }: { children: ReactNode }) => children }));
 
 import { AppShell } from './app-shell';
 

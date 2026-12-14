@@ -53,6 +53,7 @@ import { SumarGastosPage } from '@/features/gastos/sumar-gastos-page';
 import { InicioPage } from '@/features/home/inicio-page';
 import { ReportarPage } from '@/features/reportar/reportar-page';
 import { ResumenPage } from '@/features/resumen/resumen-page';
+import { SuscripcionPage } from '@/features/suscripcion/suscripcion-page';
 import { ViajeDetallePage } from '@/features/viajes/viaje-detalle-page';
 import { ViajeFormPage } from '@/features/viajes/viaje-form-page';
 import { ViajesPage } from '@/features/viajes/viajes-page';
@@ -94,13 +95,14 @@ const PANTALLAS: Pantalla[] = [
   { ruta: 'camiones/:id/editar', url: `/camiones/${ID}/editar`, pagina: <CamionFormPage modo="editar" />, ayuda: textos.AYUDA_CAMION_FORM },
   { ruta: 'resumen', url: '/resumen', pagina: <ResumenPage />, ayuda: textos.AYUDA_RESUMEN },
   { ruta: 'configuracion', url: '/configuracion', pagina: <ConfiguracionPage />, ayuda: textos.AYUDA_CONFIGURACION },
+  { ruta: 'suscripcion', url: '/suscripcion', pagina: <SuscripcionPage />, ayuda: textos.AYUDA_SUSCRIPCION },
 ];
 
 /**
- * Dentro de la app pero sin "i" a propósito (`reportar`; con la función oculta, además, redirige a Inicio: ver
+ * Dentro de la app pero sin "i" a propósito (`cuentas`, el panel de la dueña de la plataforma, que ve una sola persona; `reportar`; con la función oculta, además, redirige a Inicio: ver
  * `router.test.tsx`), o que solo redirigen (`reportes`). `reportar` tiene que seguir estando en `router.tsx` aunque esté oculta.
  */
-const SIN_AYUDA = ['reportar'];
+const SIN_AYUDA = ['reportar', 'cuentas'];
 const REDIRECCIONES = ['reportes'];
 
 /** Las rutas de la app logueada (las de adentro del `AppShell`), leídas de `router.tsx`. */
@@ -191,7 +193,7 @@ describe('cobertura: toda pantalla de la app (menos Reportar) tiene su botón «
   it('cada pantalla usa una ayuda propia de su tipo (no se reutiliza la de otra)', () => {
     const porRuta = new Map(PANTALLAS.map((p) => [p.ruta, p.ayuda]));
     expect(porRuta.get('viajes')).not.toBe(porRuta.get('gastos'));
-    expect(new Set(PANTALLAS.map((p) => p.ayuda)).size).toBe(17);
+    expect(new Set(PANTALLAS.map((p) => p.ayuda)).size).toBe(18);
   });
 
   it.each(PANTALLAS.map((p) => [p.ruta || '(Inicio)', p] as const))('%s: un solo botón «Ayuda», que abre la ayuda de ESA pantalla y devuelve el foco', async (_nombre, p) => {

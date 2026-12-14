@@ -173,7 +173,7 @@ describe('los mensajes de error de «Sumar» (SUMAR_GASTOS_CONTEXT + mapDataErro
     for (const e of [error('PT402', 402), error('', 402)]) {
       expect(classifyDataError(e)).toBe('payment');
       expect(isRetryableDataError(e, contexto)).toBe(false);
-      expect(mapDataError(e, contexto)).toBe('Tu cuenta está en modo de solo lectura: por ahora no se pueden guardar cambios.');
+      expect(mapDataError(e, contexto)).toBe('Tu suscripción venció. Puedes ver tus datos, pero para cargar o cambiar algo tienes que pagar la suscripción.');
       expect(mapDataError(e, contexto)).not.toContain('texto interno');
     }
   });

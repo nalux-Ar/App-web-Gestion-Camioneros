@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { CheckCircle2, Info, ListChecks, Plus, Receipt, X } from 'lucide-react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FixedActionBar } from '@/components/shared/fixed-action-bar';
 import { InlineError } from '@/components/shared/inline-error';
@@ -11,6 +10,7 @@ import { ListSkeleton } from '@/components/shared/list-skeleton';
 import { MonthPicker } from '@/components/shared/month-picker';
 import { PageHeader } from '@/components/shared/page-header';
 import { AYUDA_GASTOS } from '@/features/ayuda/ayuda-pantallas';
+import { BotonDeCarga, NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { SelectField } from '@/components/shared/select-field';
 import { AVISO_AUTOCIERRE_MS } from '@/lib/avisos';
 import { mapDataError } from '@/lib/data-errors';
@@ -116,11 +116,9 @@ export function GastosPage() {
 
   // El mismo botón se ofrece en el encabezado y el estado vacío (desde `md`) y fijo abajo (celular).
   const nuevoGasto = (
-    <Button asChild size="lg">
-      <Link to="/gastos/nuevo" state={{ volver }}>
-        <Plus aria-hidden="true" /> Nuevo gasto
-      </Link>
-    </Button>
+    <BotonDeCarga to="/gastos/nuevo" state={{ volver }} size="lg">
+      <Plus aria-hidden="true" /> Nuevo gasto
+    </BotonDeCarga>
   );
 
   // Si falla (red, servidor) se avisa con "Reintentar"; si ya había una lista cargada (p.ej. falla al
@@ -210,6 +208,9 @@ export function GastosPage() {
     <div className="space-y-5">
       <PageHeader title="Gastos" ayuda={AYUDA_GASTOS} action={nuevoGasto} actionDesktopOnly />
 
+      {/* Con la cuenta «solo para mirar»: «Nuevo gasto» y el botón de sumar varios gastos a un viaje quedan desactivados y esto explica por qué. */}
+      <NotaSoloLectura />
+
       {avisoLeido ? (
         <Alert role="status" className="border-primary/50 bg-primary/10">
           <CheckCircle2 aria-hidden="true" className="text-primary" />
@@ -242,11 +243,9 @@ export function GastosPage() {
       {/* Solo con la lista del mes a la vista (con el filtro puesto) y al menos un gasto sin viaje; con la lista cargando, en error sin
           datos o con todos en un viaje no hay nada que sumar. Un refresco que falla con datos a la vista no lo saca. */}
       {gastosQuery.data !== undefined && hayGastosSinViaje(items) ? (
-        <Button asChild variant="outline" className="w-full sm:w-auto">
-          <Link to={{ pathname: '/gastos/sumar-a-viaje', search: volver }}>
-            <ListChecks aria-hidden="true" /> {BOTON_ENTRADA_SUMAR_A_VIAJE}
-          </Link>
-        </Button>
+        <BotonDeCarga to={{ pathname: '/gastos/sumar-a-viaje', search: volver }} variant="outline" className="w-full sm:w-auto">
+          <ListChecks aria-hidden="true" /> {BOTON_ENTRADA_SUMAR_A_VIAJE}
+        </BotonDeCarga>
       ) : null}
 
       {contenido}

@@ -9,6 +9,8 @@ import { FixedActionBar } from '@/components/shared/fixed-action-bar';
 import { InlineError } from '@/components/shared/inline-error';
 import { ListSkeleton } from '@/components/shared/list-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
+import { NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { Spinner } from '@/components/shared/spinner';
 import { VolverLink } from '@/components/shared/volver-link';
 import { AYUDA_QUITAR_GASTOS } from '@/features/ayuda/ayuda-pantallas';
@@ -138,6 +140,7 @@ export function QuitarGastosPage() {
           destino={alViaje ? 'al viaje' : 'a Viajes'}
         />
         <PageHeader title={TITULO_QUITAR_GASTOS} ayuda={AYUDA_QUITAR_GASTOS} />
+        <NotaSoloLectura className="mt-2" />
         {viaje ? (
           <p className="text-muted-foreground [overflow-wrap:anywhere]">
             {viaje.origen} <span aria-hidden="true">→</span>
@@ -182,6 +185,8 @@ function QuitarGastosDelViaje({ viaje, alViaje }: QuitarGastosDelViajeProps) {
   // `pending` cubre el instante entre el toque y el primer dibujo (y es lo que dice que el pedido en curso es ESTE);
   // `vinculosEnCurso`, todo lo que está en la caché de mutaciones, venga de donde venga.
   const ocupado = pending || vinculosEnCurso;
+  // Con la cuenta «solo para mirar» el botón que guarda queda desactivado (la explicación va arriba, junto al título).
+  const soloLectura = useSoloLectura();
   const textoOcupado = pending ? QUITANDO : UN_MOMENTO;
 
   /**
@@ -314,7 +319,7 @@ function QuitarGastosDelViaje({ viaje, alViaje }: QuitarGastosDelViajeProps) {
         type="button"
         size="lg"
         className="h-auto min-h-14 w-full whitespace-normal py-2 text-center"
-        disabled={ocupado || cantidad === 0}
+        disabled={ocupado || cantidad === 0 || soloLectura}
         aria-busy={ocupado}
         onClick={() => void quitarMarcados()}
       >

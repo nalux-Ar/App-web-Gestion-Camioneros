@@ -199,5 +199,15 @@ export function ayudaConfiguracion(reportarVisible: boolean): AyudaPantalla {
 
 export const AYUDA_CONFIGURACION: AyudaPantalla = ayudaConfiguracion(REPORTAR_VISIBLE);
 
+export const AYUDA_SUSCRIPCION: AyudaPantalla = {
+  titulo: 'Ayuda de Suscripción',
+  puntos: [
+    'Aquí ves si sigues en la prueba gratis o si tu suscripción está al día.',
+    'Toca «Pagar con Mercado Pago» y paga en la página que se abre.',
+    'Cuando veamos tu pago, activamos tu mes. Puede demorar un poco.',
+    'Si la suscripción vence, Elan queda solo para mirar. Tus datos no se pierden.',
+  ],
+};
+
 /** El botón que repite el recorrido de bienvenida; vive al final de la ayuda de Inicio. */
 export const TEXTO_VER_RECORRIDO = 'Ver el recorrido otra vez';

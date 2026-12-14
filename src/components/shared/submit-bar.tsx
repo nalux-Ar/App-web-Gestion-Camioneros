@@ -1,9 +1,12 @@
+import { useId } from 'react';
 import { Clock } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { InlineError } from '@/components/shared/inline-error';
 import { OfflineBanner } from '@/components/shared/offline-banner';
 import { Spinner } from '@/components/shared/spinner';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
+import { NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 
 /** La línea que aparece cuando un guardado lleva 8 segundos seguidos esperando (la señal está lenta, pero la app sigue trabajando). */
 export const SIGUE_GUARDANDO_MESSAGE = 'Sigue guardando: la señal está lenta. No cierres la app.';
@@ -25,6 +28,12 @@ interface SubmitBarProps {
   pendingLabel?: string;
   /** Deshabilita el botón por otras razones (p.ej. sin categorías cargadas). */
   disabled?: boolean;
+  /**
+   * Con la cuenta «solo para mirar» (suscripción vencida) el botón queda desactivado: la base rechazaría el guardado (`PT402`). Con
+   * `true` NO se desactiva: para lo que no es cargar datos del negocio (p.ej. «Reportar un problema»). La explicación va arriba del
+   * formulario (`NotaSoloLectura`) y se repite debajo del botón apagado, que la anuncia (`aria-describedby`).
+   */
+  permitirSoloLectura?: boolean;
 }
 
 /**
@@ -51,7 +60,10 @@ export function SubmitBar({
   label = 'Guardar',
   pendingLabel = 'Guardando…',
   disabled = false,
+  permitirSoloLectura = false,
 }: SubmitBarProps) {
+  const soloLectura = useSoloLectura() && !permitirSoloLectura;
+  const idNota = useId();
   return (
     <div className="space-y-3">
       <OfflineBanner />
@@ -84,8 +96,9 @@ export function SubmitBar({
         type="submit"
         size="lg"
         className="h-auto min-h-14 w-full whitespace-normal py-2 text-center"
-        disabled={pending || disabled}
+        disabled={pending || disabled || soloLectura}
         aria-busy={pending}
+        aria-describedby={soloLectura ? idNota : undefined}
       >
         {pending ? (
           <>
@@ -95,6 +108,9 @@ export function SubmitBar({
           label
         )}
       </Button>
+
+      {/* «Solo para mirar»: por qué está apagado, ahí mismo (con letra grande, la nota de arriba del formulario queda lejos). */}
+      {soloLectura ? <NotaSoloLectura id={idNota} /> : null}
 
       <span role="status" aria-live="polite" className="sr-only">
         {pending ? pendingLabel : ''}

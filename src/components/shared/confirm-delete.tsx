@@ -4,6 +4,7 @@ import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { InlineError } from '@/components/shared/inline-error';
 import { Spinner } from '@/components/shared/spinner';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
 import {
   NETWORK_DELETE_ERROR_MESSAGE,
   RecordNotFoundError,
@@ -95,6 +96,9 @@ export function ConfirmDelete({
 }: ConfirmDeleteProps) {
   const [confirming, setConfirming] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  // Con la cuenta «solo para mirar» (suscripción vencida) no se puede borrar: el botón inicial queda desactivado (la explicación va
+  // una vez arriba de la pantalla, `NotaSoloLectura`).
+  const soloLectura = useSoloLectura();
   // Los textos de «sin señal» y de timeout de ELIMINAR (no los de guardar: no hay nada escrito, y con
   // `keepConfirmLabelOnError` el botón no dice «Reintentar»). Un `context` de la pantalla puede pisar cualquiera de los dos.
   // `useMemo`: `useSubmitFeedback` espera un contexto estable, no un objeto nuevo por render.
@@ -147,7 +151,7 @@ export function ConfirmDelete({
         variant="outline"
         className={cn('border-destructive/50 text-destructive-text', className)}
         aria-label={itemLabel ? `Eliminar ${itemLabel}` : undefined}
-        disabled={disabled}
+        disabled={disabled || soloLectura}
         onClick={handleAskConfirmation}
       >
         <Trash2 aria-hidden="true" /> {label}

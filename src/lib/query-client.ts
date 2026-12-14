@@ -1,5 +1,6 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 
+import { RECURSO_SUSCRIPCION } from '@/features/suscripcion/suscripcion-keys';
 import { classifyDataError } from '@/lib/data-errors';
 import { operacionDeQueryKey, registrarErrorDeDatos } from '@/lib/errores-recientes';
 
@@ -23,6 +24,18 @@ const MAX_RETRY_DELAY_MS = 8_000;
 /** `meta` de una mutación cuyos errores NO van al registro de errores recientes (el envío de un reporte de problema). */
 export const SIN_REGISTRO_DE_ERRORES = { sinRegistroDeErrores: true } as const;
 
+/**
+ * Un guardado que la base rechaza con `PT402` (suscripción vencida) significa que la situación de la cuenta cambió desde la última
+ * vez que se miró: se vuelve a pedir (`mi_suscripcion`), para que el aviso de arriba y los botones desactivados se pongan al día.
+ * Declarada como función (se usa dentro de los callbacks del propio `queryClient`).
+ */
+function alActualizarSuscripcionPorPago(error: unknown): void {
+  if (classifyDataError(error) !== 'payment') return;
+  void queryClient.invalidateQueries({
+    predicate: (query) => query.queryKey[0] === 'tenant' && query.queryKey[2] === RECURSO_SUSCRIPCION,
+  });
+}
+
 export const queryClient = new QueryClient({
   // Registro de errores técnicos recientes (src/lib/errores-recientes.ts), para "Reportar un problema": de forma central,
   // sin tocar cada pantalla. Solo se ANOTA (una lista blanca, nunca el texto del error); no cambia nada de cómo se
@@ -33,6 +46,7 @@ export const queryClient = new QueryClient({
   }),
   mutationCache: new MutationCache({
     onError: (error, _variables, _context, mutation) => {
+      alActualizarSuscripcionPorPago(error);
       if (mutation.meta?.sinRegistroDeErrores === true) return;
       registrarErrorDeDatos(error, mutation.options.scope?.id);
     },

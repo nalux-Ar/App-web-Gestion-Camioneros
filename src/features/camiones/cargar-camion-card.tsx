@@ -1,9 +1,8 @@
-import { Link } from 'react-router';
 import { Truck } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useMember } from '@/features/member/use-member';
+import { BotonDeCarga, NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { RUTA_NUEVO_CAMION } from './camion-navegacion';
 import { useCamiones } from './use-camiones';
 
@@ -28,11 +27,10 @@ export function CargarCamionCard() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <Button asChild size="lg" className="w-full sm:w-auto">
-          <Link to={RUTA_NUEVO_CAMION}>
-            <Truck aria-hidden="true" /> Agregar camión
-          </Link>
-        </Button>
+        <BotonDeCarga to={RUTA_NUEVO_CAMION} size="lg" className="w-full sm:w-auto">
+          <Truck aria-hidden="true" /> Agregar camión
+        </BotonDeCarga>
+        <NotaSoloLectura className="mt-3" />
       </CardContent>
     </Card>
   );

@@ -8,6 +8,7 @@ import {
   SERVER_ERROR_MESSAGE,
   SESSION_EXPIRED_MESSAGE,
 } from '@/features/auth/auth-errors';
+import { MENSAJE_SUSCRIPCION_VENCIDA } from '@/features/suscripcion/suscripcion-textos';
 
 /**
  * Errores al leer/escribir datos (PostgREST, funciones RPC): nunca se muestra
@@ -25,7 +26,7 @@ import {
  *  - Auth: `AuthApiError` (con `code` tipo 'session_expired') o
  *    `AuthSessionMissingError`.
  *  - Errores propios (`RecordNotFoundError`, `DataRequestError`, `UserMessageError`).
- *  - `PT402` (HTTP 402): lo levantará un trigger de la base (todavía no existe) cuando la cuenta esté en solo lectura por falta
+ *  - `PT402` (HTTP 402, `suscripcion_vencida`): lo levanta un trigger de la base cuando la cuenta está en solo lectura por falta
  *    de pago. PostgREST convierte un código `PT###` en el status HTTP de esos tres dígitos. Es la clase `payment`.
  */
 
@@ -348,8 +349,8 @@ const DEFAULT_MESSAGES: Record<DataErrorKind, string> = {
   'foreign-key': 'No se puede completar la acción porque este registro está relacionado con otros datos.',
   unique: 'Ya existe un registro con esos datos.',
   permission: 'No tienes permiso para hacer esto.',
-  // PROVISIONAL: el texto definitivo se decide cuando se arme el cobro. Es general a propósito (no nombra ningún botón ni plan).
-  payment: 'Tu cuenta está en modo de solo lectura: por ahora no se pueden guardar cambios.',
+  // No nombra ningún botón: lo conserva lo tipeado (el formulario no se limpia) y el aviso de arriba lleva a pagar.
+  payment: MENSAJE_SUSCRIPCION_VENCIDA,
   'not-found': 'No encontramos ese registro.',
   server: SERVER_ERROR_MESSAGE,
   unknown: GENERIC_ERROR_MESSAGE,

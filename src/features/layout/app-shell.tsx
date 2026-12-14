@@ -6,6 +6,8 @@ import { LimitePantalla } from '@/components/shared/limite-pantalla';
 import { Spinner } from '@/components/shared/spinner';
 import { DisparadorTourDiferido } from '@/features/ayuda/ayuda-lazy';
 import { useRegistrarUltimaPantalla } from '@/features/reportar/use-registrar-ultima-pantalla';
+import { AvisoSuscripcion } from '@/features/suscripcion/aviso-suscripcion';
+import { SuscripcionProvider } from '@/features/suscripcion/suscripcion-provider';
 import { Header } from './header';
 import { SidebarNav } from './sidebar-nav';
 import { BottomNav } from './bottom-nav';
@@ -23,31 +25,36 @@ export function AppShell() {
     iniciarPrecargaDePantallas();
   }, []);
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground">
-      <Header />
-      <div className="mx-auto flex w-full max-w-5xl flex-1">
-        <SidebarNav />
-        <main className="min-w-0 flex-1 px-4 py-6 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:pb-8">
-          {/* Si el código de una pantalla no baja (sin señal), el aviso sale ACÁ, con el encabezado y el menú a la vista. */}
-          <LimitePantalla volverA="/">
-            <Suspense
-              fallback={
-                <div className="flex justify-center py-16" role="status" aria-live="polite">
-                  <Spinner className="size-8 text-primary" />
-                  <span className="sr-only">Cargando…</span>
-                </div>
-              }
-            >
-              <Outlet />
-            </Suspense>
-          </LimitePantalla>
-        </main>
+    // `SuscripcionProvider`: con la cuenta «solo para mirar» (suscripción vencida), las pantallas desactivan lo que carga o cambia datos.
+    <SuscripcionProvider>
+      <div className="flex min-h-dvh flex-col bg-background text-foreground">
+        <Header />
+        {/* Prueba gratis, gracia o solo para mirar: el aviso de la suscripción. Al día o sin saber la situación, no dibuja nada. */}
+        <AvisoSuscripcion />
+        <div className="mx-auto flex w-full max-w-5xl flex-1">
+          <SidebarNav />
+          <main className="min-w-0 flex-1 px-4 py-6 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:pb-8">
+            {/* Si el código de una pantalla no baja (sin señal), el aviso sale ACÁ, con el encabezado y el menú a la vista. */}
+            <LimitePantalla volverA="/">
+              <Suspense
+                fallback={
+                  <div className="flex justify-center py-16" role="status" aria-live="polite">
+                    <Spinner className="size-8 text-primary" />
+                    <span className="sr-only">Cargando…</span>
+                  </div>
+                }
+              >
+                <Outlet />
+              </Suspense>
+            </LimitePantalla>
+          </main>
+        </div>
+        <BottomNav />
+        {/* El recorrido de bienvenida (diferido: no pesa en la carga inicial). Decide solo si se muestra. */}
+        <Suspense fallback={null}>
+          <DisparadorTourDiferido />
+        </Suspense>
       </div>
-      <BottomNav />
-      {/* El recorrido de bienvenida (diferido: no pesa en la carga inicial). Decide solo si se muestra. */}
-      <Suspense fallback={null}>
-        <DisparadorTourDiferido />
-      </Suspense>
-    </div>
+    </SuscripcionProvider>
   );
 }

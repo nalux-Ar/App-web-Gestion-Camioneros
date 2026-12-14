@@ -10,6 +10,8 @@ import { InlineError } from '@/components/shared/inline-error';
 import { ListSkeleton } from '@/components/shared/list-skeleton';
 import { MonthPicker } from '@/components/shared/month-picker';
 import { PageHeader } from '@/components/shared/page-header';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
+import { NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { SelectField } from '@/components/shared/select-field';
 import { Spinner } from '@/components/shared/spinner';
 import { VolverLink } from '@/components/shared/volver-link';
@@ -172,6 +174,8 @@ export function SumarAViajePage() {
   // `pending` cubre el instante entre el toque y el primer dibujo (y dice que el pedido en curso es ESTE); `vinculosEnCurso`, todo lo que
   // está en la caché de mutaciones, venga de donde venga.
   const ocupado = pending || vinculosEnCurso;
+  // Con la cuenta «solo para mirar» el botón que guarda queda desactivado (la explicación va arriba, junto al título).
+  const soloLectura = useSoloLectura();
   const textoOcupado = pending ? SUMANDO : UN_MOMENTO;
 
   // Cambió el mes o la categoría (por el selector de esta pantalla o por otro lado, como el botón «atrás»): lo marcado se desmarca y se
@@ -350,7 +354,7 @@ export function SumarAViajePage() {
         type="button"
         size="lg"
         className="h-auto min-h-14 w-full whitespace-normal py-2 text-center"
-        disabled={ocupado || cantidad === 0}
+        disabled={ocupado || cantidad === 0 || soloLectura}
         aria-busy={ocupado}
         onClick={() => {
           clearError();
@@ -413,6 +417,7 @@ export function SumarAViajePage() {
           </button>
         )}
         <PageHeader title={TITULO_SUMAR_A_VIAJE} ayuda={AYUDA_SUMAR_A_VIAJE} />
+        <NotaSoloLectura className="mt-2" />
       </div>
 
       {paso === 2 ? (

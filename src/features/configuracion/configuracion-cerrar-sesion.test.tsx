@@ -139,13 +139,13 @@ afterEach(async () => {
 });
 
 describe('el encabezado ya no tiene «Salir»', () => {
-  it('ni botón, ni el texto, ni un nombre accesible «Salir»: solo queda Configuración', async () => {
+  it('ni botón, ni el texto, ni un nombre accesible «Salir»: solo quedan Suscripción y Configuración', async () => {
     await montar();
     expect(botones(encabezado())).toHaveLength(0);
     expect(encabezado().textContent).not.toContain('Salir');
     expect(encabezado().querySelector('[aria-label="Salir"]')).toBeNull();
     expect(encabezado().querySelector('.lucide-log-out')).toBeNull();
-    expect([...encabezado().querySelectorAll('a')].map((a) => a.getAttribute('aria-label'))).toEqual(['Configuración']);
+    expect([...encabezado().querySelectorAll('a')].map((a) => a.getAttribute('aria-label'))).toEqual(['Suscripción', 'Configuración']);
     // En ningún otro lugar de la pantalla quedó un «Salir».
     expect(botones().some((b) => b.textContent?.trim() === 'Salir' || b.getAttribute('aria-label') === 'Salir')).toBe(false);
   });
@@ -160,17 +160,26 @@ describe('el encabezado ya no tiene «Salir»', () => {
     expect(signOut).not.toHaveBeenCalled();
   });
 
-  it('a 360 px el encabezado queda con el logo y un solo toque de 48 px (Configuración), sin nada que se pise ni se salga', async () => {
+  it('a 360 px el encabezado queda con el logo y dos toques de 48 px (Suscripción y Configuración), sin nada que se pise ni se salga', async () => {
     await montar();
     const derecha = encabezado().querySelector('a[aria-label="Configuración"]')!.parentElement!;
-    expect(derecha.children).toHaveLength(1);
-    const enlace = derecha.children[0]!;
-    expect(enlace.className).toContain('h-12');
-    expect(enlace.className).toContain('w-12');
-    // La fila del encabezado sigue siendo fluida: el nombre se corta con «…» y el logo no se achica.
+    expect(derecha.children).toHaveLength(2);
+    for (const enlace of derecha.children) {
+      expect(enlace.className).toContain('h-12');
+      expect(enlace.className).toContain('w-12');
+      expect(enlace.className).toContain('shrink-0'); // los toques nunca se achican
+    }
+    // «Suscripción» va ANTES del engranaje; debajo de `sm` es solo el ícono (la palabra no entra a 320 px con la letra al 130 %).
+    expect((derecha.children[0] as HTMLElement).getAttribute('aria-label')).toBe('Suscripción');
+    expect(derecha.children[0]!.querySelector('span')!.className).toContain('hidden');
+    // La fila del encabezado sigue siendo fluida: el nombre se corta con «…» y, si falta lugar, el logo se achica (sin deformarse)
+    // en vez de salirse de la pantalla.
     const fila = encabezado().firstElementChild!;
     expect(fila.className).toContain('justify-between');
-    expect(fila.querySelector('img')!.className).toContain('shrink-0');
+    const logo = fila.querySelector('img')!.className;
+    expect(logo).toContain('min-w-0');
+    expect(logo).toContain('object-contain');
+    expect(logo).not.toContain('shrink-0');
   });
 });
 

@@ -7,6 +7,7 @@ import { BotonAyuda } from '@/features/ayuda/boton-ayuda';
 import { CamionActivoCard } from '@/features/camiones/camion-activo-card';
 import { CargarCamionCard } from '@/features/camiones/cargar-camion-card';
 import { useMember } from '@/features/member/use-member';
+import { BotonDeCarga, NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { ACCESO_RESUMEN, ACCESO_VER_VIAJES, ACCION_ANOTAR_GASTO, ACCION_ANOTAR_VIAJE } from './inicio-textos';
 
 /**
@@ -40,18 +41,16 @@ export function InicioPage() {
           de arriba: esta no muestra nada sin camiones activos. */}
       <CamionActivoCard />
       <div className="max-w-xl space-y-3">
-        <Button asChild size="lg" className="w-full [&_svg]:size-6">
-          <Link to="/gastos/nuevo">
-            <Package aria-hidden="true" />
-            {ACCION_ANOTAR_GASTO}
-          </Link>
-        </Button>
-        <Button asChild size="lg" className="w-full [&_svg]:size-6">
-          <Link to="/viajes/nuevo">
-            <Truck aria-hidden="true" />
-            {ACCION_ANOTAR_VIAJE}
-          </Link>
-        </Button>
+        {/* Con la cuenta «solo para mirar» los dos botones quedan desactivados y la nota de abajo explica por qué. */}
+        <BotonDeCarga to="/gastos/nuevo" size="lg" className="w-full [&_svg]:size-6">
+          <Package aria-hidden="true" />
+          {ACCION_ANOTAR_GASTO}
+        </BotonDeCarga>
+        <BotonDeCarga to="/viajes/nuevo" size="lg" className="w-full [&_svg]:size-6">
+          <Truck aria-hidden="true" />
+          {ACCION_ANOTAR_VIAJE}
+        </BotonDeCarga>
+        <NotaSoloLectura />
         <div className="grid grid-cols-2 gap-3 pt-1">
           <Button asChild variant="outline" className="h-auto min-h-12 whitespace-normal px-3 py-2 text-center leading-tight">
             <Link to="/viajes">{ACCESO_VER_VIAJES}</Link>

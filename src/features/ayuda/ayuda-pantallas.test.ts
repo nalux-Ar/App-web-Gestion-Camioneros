@@ -32,8 +32,8 @@ const TEXTOS = CON_VARIANTES.flatMap(([nombre, a]) => [{ nombre, texto: a.titulo
 const palabras = (lista: string) => new RegExp(String.raw`(?<![\p{L}])(?:${lista})(?![\p{L}])`, 'iu');
 
 describe('textos de ayuda por pantalla', () => {
-  it('hay una ayuda por cada pantalla con "i" (17)', () => {
-    expect(TODAS).toHaveLength(17);
+  it('hay una ayuda por cada pantalla con "i" (18)', () => {
+    expect(TODAS).toHaveLength(18);
   });
 
   it.each(CON_VARIANTES)('%s: título y entre 3 y 5 puntos, sin repetidos', (_nombre, a) => {
@@ -370,7 +370,7 @@ describe('la ayuda de «Nuevo gasto»: se puede marcar más de una categoría', 
     expect(ayuda.titulo).toBe('Ayuda para anotar un gasto');
     expect(ayuda.puntos.length).toBeGreaterThanOrEqual(3);
     expect(ayuda.puntos.length).toBeLessThanOrEqual(5);
-    expect(TODAS).toHaveLength(17);
+    expect(TODAS).toHaveLength(18);
   });
 
   it('dice que la fecha es la de hoy y que se cambia con «Cambiar» (la fecha va plegada), en un punto corto', () => {

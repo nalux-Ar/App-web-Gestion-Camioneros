@@ -498,7 +498,7 @@ describe('vincularGastosAViaje (rpc vincular_gastos_a_viaje)', () => {
       () => null,
       (e: unknown) => e,
     );
-    expect(mapDataError(pago)).toBe('Tu cuenta está en modo de solo lectura: por ahora no se pueden guardar cambios.');
+    expect(mapDataError(pago)).toBe('Tu suscripción venció. Puedes ver tus datos, pero para cargar o cambiar algo tienes que pagar la suscripción.');
     expect(mapDataError(pago)).not.toContain('texto_fijo');
   });
 

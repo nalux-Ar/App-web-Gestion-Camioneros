@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { CheckCircle2, ChevronRight, Info, Plus, Truck, X } from 'lucide-react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FixedActionBar } from '@/components/shared/fixed-action-bar';
 import { InlineError } from '@/components/shared/inline-error';
@@ -11,6 +10,7 @@ import { ListSkeleton } from '@/components/shared/list-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
 import { VolverLink } from '@/components/shared/volver-link';
 import { AYUDA_CAMIONES } from '@/features/ayuda/ayuda-pantallas';
+import { BotonDeCarga, NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { useMember } from '@/features/member/use-member';
 import { AVISO_AUTOCIERRE_MS } from '@/lib/avisos';
 import { mapDataError } from '@/lib/data-errors';
@@ -62,11 +62,9 @@ export function CamionesPage() {
       : null;
 
   const nuevoCamion = esAdmin ? (
-    <Button asChild size="lg">
-      <Link to={RUTA_NUEVO_CAMION}>
-        <Plus aria-hidden="true" /> Nuevo camión
-      </Link>
-    </Button>
+    <BotonDeCarga to={RUTA_NUEVO_CAMION} size="lg">
+      <Plus aria-hidden="true" /> Nuevo camión
+    </BotonDeCarga>
   ) : null;
 
   const errorLista = camionesQuery.isError ? (
@@ -147,6 +145,7 @@ export function CamionesPage() {
       <div className="space-y-1">
         <VolverLink to="/configuracion" destino="a Configuración" />
         <PageHeader title="Camiones" ayuda={AYUDA_CAMIONES} action={nuevoCamion ?? undefined} actionDesktopOnly />
+        {nuevoCamion ? <NotaSoloLectura /> : null}
       </div>
 
       {aviso ? (

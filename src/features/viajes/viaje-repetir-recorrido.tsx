@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
 import { useViajesRecientes } from './use-viajes';
 import { TITULO_REPETIR_RECORRIDO, recorridosRecientes, type Recorrido } from './viaje-recorridos';
 
@@ -23,6 +24,8 @@ interface RepetirRecorridoProps {
 export function RepetirRecorrido({ visible, onElegir }: RepetirRecorridoProps) {
   const { data, fetchStatus } = useViajesRecientes();
   const [recorridos, setRecorridos] = useState<readonly Recorrido[] | null>(null);
+  // Con la cuenta «solo para mirar» los botones quedan desactivados (la explicación va arriba del formulario).
+  const soloLectura = useSoloLectura();
   // Ajuste de estado durante el render (condicional, una sola vez), como en `usePliegue`.
   if (recorridos === null && data && fetchStatus === 'idle') setRecorridos(recorridosRecientes(data));
 
@@ -39,6 +42,7 @@ export function RepetirRecorrido({ visible, onElegir }: RepetirRecorridoProps) {
               type="button"
               variant="outline"
               className="h-auto min-h-12 w-full whitespace-normal py-2"
+              disabled={soloLectura}
               onClick={() => onElegir(recorrido)}
             >
               {/* Todo el texto en UN solo hijo del botón (que es flex): así parte en renglones como una frase. La flecha es

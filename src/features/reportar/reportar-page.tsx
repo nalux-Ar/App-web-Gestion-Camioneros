@@ -144,7 +144,7 @@ export function ReportarPage() {
             {QUE_SE_ENVIA}
           </p>
 
-          <SubmitBar pending={pending} lento={lento} error={error} retryable={retryable} label={BOTON_ENVIAR} pendingLabel={ENVIANDO} />
+          <SubmitBar pending={pending} lento={lento} error={error} retryable={retryable} label={BOTON_ENVIAR} pendingLabel={ENVIANDO} permitirSoloLectura />
         </form>
       )}
     </div>

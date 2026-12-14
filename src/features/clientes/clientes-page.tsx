@@ -12,6 +12,7 @@ import { InlineError } from '@/components/shared/inline-error';
 import { ListSkeleton } from '@/components/shared/list-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
 import { AYUDA_CLIENTES } from '@/features/ayuda/ayuda-pantallas';
+import { BotonDeCarga, NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { AVISO_AUTOCIERRE_MS } from '@/lib/avisos';
 import { mapDataError } from '@/lib/data-errors';
 import { useScrollToTopOnMount } from '@/lib/use-scroll-to-top';
@@ -82,11 +83,9 @@ export function ClientesPage() {
 
   // El mismo botón se ofrece en el encabezado y el estado vacío (desde `md`) y fijo abajo (celular).
   const nuevoCliente = (
-    <Button asChild size="lg">
-      <Link to="/clientes/nuevo" state={{ volver }}>
-        <Plus aria-hidden="true" /> Nuevo cliente
-      </Link>
-    </Button>
+    <BotonDeCarga to="/clientes/nuevo" state={{ volver }} size="lg">
+      <Plus aria-hidden="true" /> Nuevo cliente
+    </BotonDeCarga>
   );
 
   // Si falla (red, servidor) se avisa con "Reintentar"; si ya había una lista cargada se la sigue mostrando debajo.
@@ -188,6 +187,9 @@ export function ClientesPage() {
   return (
     <div className="space-y-5">
       <PageHeader title="Clientes" ayuda={AYUDA_CLIENTES} action={nuevoCliente} actionDesktopOnly />
+
+      {/* Con la cuenta «solo para mirar»: «Nuevo cliente» queda desactivado y esto explica por qué. */}
+      <NotaSoloLectura />
 
       {aviso ? (
         <Alert role="status" className="border-primary/50 bg-primary/10">

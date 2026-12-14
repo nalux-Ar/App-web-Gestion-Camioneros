@@ -533,6 +533,36 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      // `admin_*`, `mi_suscripcion` y `soy_admin_elan`: AGREGADAS A MANO (cobro por suscripción, etapa 1). Regenerar este archivo
+      // cuando la migración del cobro esté aplicada las reemplaza por las generadas.
+      admin_listar_suscripciones: {
+        Args: never
+        Returns: {
+          dias_restantes: number
+          email: string | null
+          estado: "prueba" | "pagada"
+          fin_prueba: string
+          nombre: string
+          pagado_hasta: string | null
+          situacion: "prueba" | "al_dia" | "gracia" | "solo_lectura"
+          transportista_id: string
+          vence_el: string
+        }[]
+      }
+      admin_sumar_mes: {
+        Args: { p_client_ref: string; p_transportista_id: string }
+        Returns: {
+          dias_restantes: number
+          email: string | null
+          estado: "prueba" | "pagada"
+          fin_prueba: string
+          nombre: string
+          pagado_hasta: string | null
+          situacion: "prueba" | "al_dia" | "gracia" | "solo_lectura"
+          transportista_id: string
+          vence_el: string
+        }[]
+      }
       actualizar_viaje_con_entregas: {
         Args: {
           p_camion_id: string
@@ -592,6 +622,22 @@ export type Database = {
       }
       create_transportista: { Args: { p_nombre: string }; Returns: string }
       get_mi_transportista_id: { Args: never; Returns: string }
+      mi_suscripcion: {
+        Args: never
+        Returns: {
+          ahora: string
+          dias_gracia_restantes: number
+          dias_restantes: number
+          estado: "prueba" | "pagada"
+          fin_gracia: string
+          fin_prueba: string
+          pagado_hasta: string | null
+          puede_escribir: boolean
+          situacion: "prueba" | "al_dia" | "gracia" | "solo_lectura"
+          vence_el: string
+        }[]
+      }
+      soy_admin_elan: { Args: never; Returns: boolean }
       resumen_combustible: {
         Args: { p_camion_id?: string; p_desde: string; p_hasta: string }
         Returns: {

@@ -51,12 +51,14 @@ describe('todas las pantallas usan el cargador con reintento', () => {
     expect([...new Set(enRouter)].sort()).toEqual(exportadas);
   });
 
-  it('los `import(` dinámicos que hay fuera de pantallas.tsx son solo los de la ayuda (que también se precargan)', () => {
+  it('los `import(` dinámicos que hay fuera de pantallas.tsx son solo los de la ayuda (que también se precargan) y el de la simulación del cobro, que solo existe en desarrollo', () => {
     const fuera = archivosDeCodigo('src')
       .filter((ruta) => normalizar(ruta) !== 'src/app/pantallas.tsx')
       .filter((ruta) => /\bimport\(/.test(readFileSync(ruta, 'utf8')))
       .map((ruta) => normalizar(ruta));
-    expect(fuera).toEqual(['src/features/ayuda/ayuda-lazy.ts']);
+    // `suscripcion-api.ts` importa la simulación SOLO dentro de `if (import.meta.env.DEV)`: en el build desaparece (lo asegura
+    // `suscripcion-simulacion-aislada.test.ts`). No es una pantalla ni se precarga.
+    expect(fuera).toEqual(['src/features/ayuda/ayuda-lazy.ts', 'src/features/suscripcion/suscripcion-api.ts']);
     expect(CARGAS_DE_AYUDA).toHaveLength(3);
   });
 

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FieldShell } from '@/components/shared/field-shell';
 import { SubmitBar } from '@/components/shared/submit-bar';
+import { NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { useTenantId } from '@/features/member/use-tenant-id';
 import { RecordNotFoundError } from '@/lib/data-errors';
 import { useSubmitFeedback } from '@/lib/use-submit-feedback';
@@ -182,6 +183,8 @@ export function CamionFormulario({ camion, camiones }: CamionFormularioProps) {
   return (
     <div className="space-y-8">
       <form onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-5">
+        {/* Con la cuenta «solo para mirar» «Guardar» queda desactivado: esto explica por qué, arriba, donde se ve sin bajar. */}
+        <NotaSoloLectura />
         <PrimerCamionAviso activo={esElPrimero} />
 
         <div className="space-y-3">

@@ -416,7 +416,7 @@ describe('eliminar y cambiar el estado de un camión: textos de red y de timeout
 });
 
 describe('payment: PT402 (HTTP 402), la cuenta está en solo lectura', () => {
-  const MENSAJE = 'Tu cuenta está en modo de solo lectura: por ahora no se pueden guardar cambios.';
+  const MENSAJE = 'Tu suscripción venció. Puedes ver tus datos, pero para cargar o cambiar algo tienes que pagar la suscripción.';
   /** Lo que arma `unwrap` con un PT402: PostgREST convierte el código `PT402` en el status HTTP 402. */
   const pt402 = (message = 'texto_fijo_de_prueba', status = 402) => new DataRequestError({ code: 'PT402', message, details: '' }, status);
   /** El mismo PT402 pero SIN status (el `status` HTTP no viaja dentro del error de supabase-js si no pasa por `unwrap`). */

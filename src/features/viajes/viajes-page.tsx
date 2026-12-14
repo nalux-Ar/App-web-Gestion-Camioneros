@@ -1,9 +1,8 @@
 import { useCallback, useEffect, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { CheckCircle2, Info, Plus, Truck, X } from 'lucide-react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FixedActionBar } from '@/components/shared/fixed-action-bar';
 import { InlineError } from '@/components/shared/inline-error';
@@ -12,6 +11,7 @@ import { MonthPicker } from '@/components/shared/month-picker';
 import { PageHeader } from '@/components/shared/page-header';
 import { AYUDA_VIAJES } from '@/features/ayuda/ayuda-pantallas';
 import { DevolucionesDelMes } from '@/features/devoluciones/devoluciones-del-mes';
+import { BotonDeCarga, NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { AVISO_AUTOCIERRE_MS } from '@/lib/avisos';
 import { mapDataError } from '@/lib/data-errors';
 import { formatMonthLabel } from '@/lib/dates';
@@ -65,16 +65,17 @@ export function ViajesPage() {
 
   // El mismo botón se ofrece en el encabezado y el estado vacío (desde `md`) y fijo abajo (celular). Solo en la pestaña Viajes.
   const nuevoViaje = (
-    <Button asChild size="lg">
-      <Link to="/viajes/nuevo" state={{ volver: filtroToSearch(filtro) }}>
-        <Plus aria-hidden="true" /> Nuevo viaje
-      </Link>
-    </Button>
+    <BotonDeCarga to="/viajes/nuevo" state={{ volver: filtroToSearch(filtro) }} size="lg">
+      <Plus aria-hidden="true" /> Nuevo viaje
+    </BotonDeCarga>
   );
 
   return (
     <div className="space-y-5">
       <PageHeader title="Viajes" ayuda={AYUDA_VIAJES} action={enDevoluciones ? undefined : nuevoViaje} actionDesktopOnly />
+
+      {/* Con la cuenta «solo para mirar»: «Nuevo viaje» queda desactivado y esto explica por qué. */}
+      {enDevoluciones ? null : <NotaSoloLectura />}
 
       <ViajesPestanas filtro={filtro} />
 

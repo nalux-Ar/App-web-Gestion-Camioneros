@@ -11,6 +11,7 @@ import {
   ClienteFormPage,
   ClientesPage,
   ConfiguracionPage,
+  CuentasPage,
   DevolucionFormPage,
   ForgotPasswordPage,
   GastoFormPage,
@@ -24,6 +25,7 @@ import {
   ResumenPage,
   SumarAViajePage,
   SumarGastosPage,
+  SuscripcionPage,
   ViajeDetallePage,
   ViajeFormPage,
   ViajesPage,
@@ -140,6 +142,10 @@ export function AppRouter() {
           <Route path="resumen" element={<ResumenPage />} />
           <Route path="reportes" element={<RedirigirAResumen />} />
           <Route path="configuracion" element={<ConfiguracionPage />} />
+          {/* «Suscripción»: en qué estado está la cuenta y cómo pagar. SIEMPRE accesible, también con la cuenta «solo para mirar». */}
+          <Route path="suscripcion" element={<SuscripcionPage />} />
+          {/* El panel de la dueña de la plataforma: la propia pantalla redirige a Inicio a quien no lo es (`soy_admin_elan()`). Sin «Ayuda». */}
+          <Route path="cuentas" element={<CuentasPage />} />
           {/* "Reportar un problema": se llega desde el atajo del header y desde Configuración (no está en la barra de abajo).
               Con `REPORTAR_VISIBLE` en `false` la función está oculta (no eliminada): la ruta sigue existiendo, pero lleva a Inicio. */}
           <Route path="reportar" element={REPORTAR_VISIBLE ? <ReportarPage /> : <Navigate to="/" replace />} />

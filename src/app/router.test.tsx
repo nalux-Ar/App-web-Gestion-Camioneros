@@ -877,7 +877,7 @@ describe('router: Reportar un problema APAGADO (el estado por defecto: la funci�
   it('el header NO tiene el atajo: solo Configuraci처n, sin enlace a /reportar ni `data-ayuda="reportar"`', async () => {
     await mount('/');
     await until(() => h1().startsWith('Hola'));
-    expect(accionesDelHeader()).toEqual(['Configuraci처n']);
+    expect(accionesDelHeader()).toEqual(['Suscripci처n', 'Configuraci처n']);
     expect(document.querySelector('a[href="/reportar"]')).toBeNull();
     expect(document.querySelector('[data-ayuda="reportar"]')).toBeNull();
   });
@@ -961,6 +961,7 @@ describe('router: Reportar un problema ENCENDIDO (con el interruptor en `true`)'
     expect(enlace.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
     expect([...enlace.closest('header')!.querySelectorAll('a, button')].map((el) => el.getAttribute('aria-label'))).toEqual([
       'Reportar un problema',
+      'Suscripci처n',
       'Configuraci처n',
     ]);
     await tocar(enlace);

@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import { CheckCircle2, Info, ListChecks, ListMinus, Pencil, Plus, X } from 'lucide-react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { FixedActionBar } from '@/components/shared/fixed-action-bar';
 import { InlineError } from '@/components/shared/inline-error';
 import { ListSkeleton } from '@/components/shared/list-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
 import { VolverLink } from '@/components/shared/volver-link';
 import { AYUDA_VIAJE_DETALLE } from '@/features/ayuda/ayuda-pantallas';
+import { BotonDeCarga, NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { LIMITE_ALCANZADO_MESSAGE, SIN_DEVOLUCIONES_MESSAGE } from '@/features/devoluciones/constants';
 import { DevolucionItem } from '@/features/devoluciones/devolucion-item';
 import { useDevolucionesDelViaje } from '@/features/devoluciones/use-devoluciones';
@@ -124,11 +124,9 @@ export function ViajeDetallePage() {
 
   // El mismo botón se ofrece en el encabezado (desde `md`) y fijo abajo (celular), como en Gastos y Viajes.
   const cargarGasto = viaje ? (
-    <Button asChild size="lg">
-      <Link to={`/gastos/nuevo?viaje=${viaje.id}`} state={estadoDesdeViaje(viaje.id, volver, desdeCliente)}>
-        <Plus aria-hidden="true" /> Anotar gasto de este viaje
-      </Link>
-    </Button>
+    <BotonDeCarga to={`/gastos/nuevo?viaje=${viaje.id}`} state={estadoDesdeViaje(viaje.id, volver, desdeCliente)} size="lg">
+      <Plus aria-hidden="true" /> Anotar gasto de este viaje
+    </BotonDeCarga>
   ) : null;
 
   let contenido;
@@ -194,6 +192,9 @@ export function ViajeDetallePage() {
           actionDesktopOnly
         />
       </div>
+
+      {/* Con la cuenta «solo para mirar»: los botones de anotar, editar, sumar y quitar quedan desactivados y esto explica por qué. */}
+      {viaje ? <NotaSoloLectura /> : null}
 
       {aviso ? (
         <Alert role="status" className="border-primary/50 bg-primary/10">
@@ -277,11 +278,14 @@ function DatosDelViaje({ viaje, volver, desdeCliente, camiones }: DatosDelViajeP
         ) : null}
       </dl>
 
-      <Button asChild variant="outline" className="w-full sm:w-auto">
-        <Link to={`/viajes/${viaje.id}/editar`} state={estadoDesdeViaje(viaje.id, volver, desdeCliente)}>
-          <Pencil aria-hidden="true" /> Editar viaje
-        </Link>
-      </Button>
+      <BotonDeCarga
+        to={`/viajes/${viaje.id}/editar`}
+        state={estadoDesdeViaje(viaje.id, volver, desdeCliente)}
+        variant="outline"
+        className="w-full sm:w-auto"
+      >
+        <Pencil aria-hidden="true" /> Editar viaje
+      </BotonDeCarga>
     </section>
   );
 }
@@ -382,11 +386,14 @@ function DevolucionesDelViaje({ viajeId, volver, desdeCliente, devolucionesQuery
         {items.length > 0 ? `Devoluciones (${items.length}${truncado ? '+' : ''})` : 'Devoluciones'}
       </h2>
       {contenido}
-      <Button asChild variant="outline" className="w-full sm:w-auto">
-        <Link to={rutaNuevaDevolucion(viajeId)} state={{ volver, ...estadoDesdeCliente(desdeCliente) }}>
-          <Plus aria-hidden="true" /> Anotar devolución
-        </Link>
-      </Button>
+      <BotonDeCarga
+        to={rutaNuevaDevolucion(viajeId)}
+        state={{ volver, ...estadoDesdeCliente(desdeCliente) }}
+        variant="outline"
+        className="w-full sm:w-auto"
+      >
+        <Plus aria-hidden="true" /> Anotar devolución
+      </BotonDeCarga>
     </section>
   );
 }
@@ -479,17 +486,23 @@ function GastosDelViaje({ viajeId, volver, desdeCliente, gastosQuery, categorias
       </h2>
       {contenido}
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-        <Button asChild variant="outline" className="w-full sm:w-auto">
-          <Link to={rutaSumarGastos(viajeId)} state={{ volver, ...estadoDesdeCliente(desdeCliente) }}>
-            <ListChecks aria-hidden="true" /> {BOTON_ENTRADA_SUMAR_GASTOS}
-          </Link>
-        </Button>
+        <BotonDeCarga
+          to={rutaSumarGastos(viajeId)}
+          state={{ volver, ...estadoDesdeCliente(desdeCliente) }}
+          variant="outline"
+          className="w-full sm:w-auto"
+        >
+          <ListChecks aria-hidden="true" /> {BOTON_ENTRADA_SUMAR_GASTOS}
+        </BotonDeCarga>
         {items.length > 0 ? (
-          <Button asChild variant="outline" className="w-full sm:w-auto">
-            <Link to={rutaQuitarGastos(viajeId)} state={{ volver, ...estadoDesdeCliente(desdeCliente) }}>
-              <ListMinus aria-hidden="true" /> {BOTON_ENTRADA_QUITAR_GASTOS}
-            </Link>
-          </Button>
+          <BotonDeCarga
+            to={rutaQuitarGastos(viajeId)}
+            state={{ volver, ...estadoDesdeCliente(desdeCliente) }}
+            variant="outline"
+            className="w-full sm:w-auto"
+          >
+            <ListMinus aria-hidden="true" /> {BOTON_ENTRADA_QUITAR_GASTOS}
+          </BotonDeCarga>
         ) : null}
       </div>
     </section>
