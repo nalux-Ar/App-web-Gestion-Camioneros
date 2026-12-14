@@ -9,6 +9,10 @@ interface ImportMetaEnv {
   readonly VITE_SUSCRIPCION_LINK_PAGO?: string;
   /** Precio mensual (entero positivo). Opcional: sin él, no se muestra la línea del precio. */
   readonly VITE_SUSCRIPCION_PRECIO_MENSUAL?: string;
+  /** Quién responde por el servicio, para los textos legales (público). Opcional: sin él dicen «el equipo de Elan». */
+  readonly VITE_LEGAL_RESPONSABLE?: string;
+  /** Correo de contacto de los textos legales y de los botones de arrepentimiento y baja (público). Opcional. */
+  readonly VITE_LEGAL_CORREO?: string;
 }
 
 interface ImportMeta {

@@ -14,6 +14,7 @@ import { PasswordInput } from '../components/password-input';
 import { PasswordChecklist } from '../components/password-checklist';
 import { PasswordMatchMessage } from '../components/password-match-message';
 import { FormError } from '../components/form-error';
+import { AceptacionLegal } from '@/features/legal/aceptacion-legal';
 import { mapAuthError } from '../auth-errors';
 import { isPasswordValid } from '../password';
 import { getPasswordMatchState } from '../password-match';
@@ -176,6 +177,7 @@ export function RegisterPage() {
           />
         </CardContent>
         <CardFooter className="flex flex-col gap-4">
+          <AceptacionLegal />
           <Button type="submit" size="lg" className="w-full" disabled={submitting || captchaPending}>
             {submitting ? (
               <>

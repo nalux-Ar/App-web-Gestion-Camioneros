@@ -169,6 +169,30 @@ export const ReportarPage = pantalla(
     import('@/features/reportar/reportar-page').then((m) => m.ReportarPage),
   ),
 );
+// Las páginas legales (públicas: se abren con y sin sesión), antes de las de acceso (que van al final de la precarga): no se usan todos los días.
+export const PrivacidadPage = pantalla(
+  crearPantalla(() =>
+    import('@/features/legal/privacidad-page').then((m) => m.PrivacidadPage),
+  ),
+);
+export const TerminosPage = pantalla(
+  crearPantalla(() =>
+    import('@/features/legal/terminos-page').then((m) => m.TerminosPage),
+  ),
+);
+export const ArrepentimientoPage = pantalla(
+  crearPantalla(() =>
+    import('@/features/legal/arrepentimiento-page').then(
+      (m) => m.ArrepentimientoPage,
+    ),
+  ),
+);
+export const BajaPage = pantalla(
+  crearPantalla(() =>
+    import('@/features/legal/baja-page').then((m) => m.BajaPage),
+  ),
+);
+
 export const WelcomePage = pantalla(
   crearPantalla(() =>
     import('@/features/onboarding/welcome-page').then((m) => m.WelcomePage),
@@ -198,7 +222,6 @@ export const RegisterPage = pantalla(
     import('@/features/auth/pages/register-page').then((m) => m.RegisterPage),
   ),
 );
-
 /** La descarga de cada pantalla, en el orden de la precarga (comparte la promesa con la navegación: `Pantalla.precargar`). */
 export const CARGAS_DE_PANTALLAS: ReadonlyArray<() => Promise<unknown>> =
   registro;

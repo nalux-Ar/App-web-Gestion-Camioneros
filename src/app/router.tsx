@@ -2,11 +2,14 @@ import { Navigate, Route, Routes, useLocation } from 'react-router';
 
 import { AuthShell } from '@/features/auth/components/auth-shell';
 import { AppShell } from '@/features/layout/app-shell';
+import { LegalShell } from '@/features/legal/legal-shell';
 import { REPORTAR_VISIBLE } from '@/features/reportar/reportar-config';
 import { RecoveryGuard, RequireAuth, RequireGuest, RequireMember, RequireNoMember } from './guards';
 import {
   CamionesPage,
   CamionFormPage,
+  ArrepentimientoPage,
+  BajaPage,
   ClienteDetallePage,
   ClienteFormPage,
   ClientesPage,
@@ -20,12 +23,14 @@ import {
   LoginPage,
   QuitarGastosPage,
   RegisterPage,
+  PrivacidadPage,
   ReportarPage,
   ResetPasswordPage,
   ResumenPage,
   SumarAViajePage,
   SumarGastosPage,
   SuscripcionPage,
+  TerminosPage,
   ViajeDetallePage,
   ViajeFormPage,
   ViajesPage,
@@ -93,6 +98,15 @@ export function AppRouter() {
               </RequireAuth>
             }
           />
+        </Route>
+
+        {/* Páginas legales: PÚBLICAS, se abren con y sin sesión (a propósito sin RequireGuest ni RequireAuth: la ley pide que se vean
+            sin registrarse ni entrar). Siguen dentro de RecoveryGuard, como todo lo demás. Marco propio y simple (LegalShell). */}
+        <Route element={<LegalShell />}>
+          <Route path="/privacidad" element={<PrivacidadPage />} />
+          <Route path="/terminos" element={<TerminosPage />} />
+          <Route path="/arrepentimiento" element={<ArrepentimientoPage />} />
+          <Route path="/baja" element={<BajaPage />} />
         </Route>
 
         {/* App logueada, con transportista ya creado */}

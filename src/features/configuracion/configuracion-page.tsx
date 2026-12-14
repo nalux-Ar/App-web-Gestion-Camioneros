@@ -26,6 +26,7 @@ import { SESSION_EXPIRED_MESSAGE } from '@/features/auth/auth-errors';
 import { useAuth } from '@/features/auth/use-auth';
 import { CamionesCard } from '@/features/camiones/camiones-card';
 import { useMember } from '@/features/member/use-member';
+import { TarjetaLegal } from '@/features/legal/tarjeta-legal';
 import { ReportarCard } from '@/features/reportar/reportar-card';
 import { REPORTAR_VISIBLE } from '@/features/reportar/reportar-config';
 import { CerrarSesion } from './cerrar-sesion';
@@ -296,6 +297,9 @@ export function ConfiguracionPage() {
         // Para avisar de un error o algo raro (también hay un atajo en el header).
         <ReportarCard />
       ) : null}
+
+      {/* Privacidad, términos y los botones de arrepentimiento y baja (de lectura: no se desactivan con la cuenta «solo para mirar»). */}
+      <TarjetaLegal />
     </div>
   );
 }
