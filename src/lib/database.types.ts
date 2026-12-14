@@ -533,8 +533,9 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      // `admin_*`, `mi_suscripcion` y `soy_admin_elan`: AGREGADAS A MANO (cobro por suscripción, etapa 1). Regenerar este archivo
-      // cuando la migración del cobro esté aplicada las reemplaza por las generadas.
+      // `admin_*`, `mi_suscripcion` y `soy_admin_elan`: escritas a mano (cobro por suscripción, etapa 1) y cotejadas con los
+      // tipos generados después de aplicar la 020: mismos nombres, argumentos y columnas. Se dejan así porque son más precisas
+      // (valores posibles y nulos). Las funciones internas de la 020 no van: la API no las puede llamar.
       admin_listar_suscripciones: {
         Args: never
         Returns: {
