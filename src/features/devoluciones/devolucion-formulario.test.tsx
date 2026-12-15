@@ -43,6 +43,7 @@ import { DevolucionFormPage } from '@/features/devoluciones/devolucion-form-page
 import { devolucionesKeys } from '@/features/devoluciones/devoluciones-keys';
 import { viajesKeys } from '@/features/viajes/viajes-keys';
 import { queryClient } from '@/lib/query-client';
+import { SoloLecturaContext } from '@/features/suscripcion/solo-lectura';
 
 // ---------------------------------------------------------------------------
 // "Base de datos" falsa
@@ -202,6 +203,9 @@ function ListaProbe() {
   return <div id="lista-de-viajes" data-search={location.search} data-aviso={state.aviso ?? ''} data-state={JSON.stringify(location.state ?? null)} />;
 }
 
+// La cuenta «solo para mirar» (lo que calcula `SuscripcionProvider`): cada prueba lo fija antes de montar.
+let soloLectura = false;
+
 let root: Root;
 let container: HTMLElement;
 let errorSpy: ReturnType<typeof vi.spyOn>;
@@ -227,6 +231,7 @@ async function mount(entry: InitialEntry = NUEVA) {
         <AuthHarness>
           <MemberProvider>
             <MemoryRouter initialEntries={[entry]}>
+              <SoloLecturaContext.Provider value={soloLectura}>
               <RequireMember>
                 <Routes>
                   <Route path="/viajes/:viajeId/devoluciones/nueva" element={<DevolucionFormPage modo="nuevo" />} />
@@ -235,6 +240,7 @@ async function mount(entry: InitialEntry = NUEVA) {
                   <Route path="/viajes" element={<ListaProbe />} />
                 </Routes>
               </RequireMember>
+              </SoloLecturaContext.Provider>
             </MemoryRouter>
           </MemberProvider>
         </AuthHarness>
@@ -304,6 +310,7 @@ async function llenarLoMinimo(motivo = 'Vencimiento', clienteId = C_COOP) {
 }
 
 beforeEach(() => {
+  soloLectura = false;
   h.calls.length = 0;
   resetRoutes();
   installResponder();
@@ -1556,5 +1563,53 @@ describe('ids de los campos', () => {
     expect(byId('devolucion-motivo-0')).toBe(radios()[0]);
     expect(byId('devolucion-cliente')).toBe(selectCliente());
     expect(byId('devolucion-descripcion')).toBe(textarea());
+  });
+});
+
+/** Todo control del formulario (menos los enlaces) tiene que estar apagado: por sí mismo o por un `<fieldset disabled>` que lo envuelve. */
+const controlesVivos = () =>
+  [...document.querySelectorAll<HTMLElement>('form input, form select, form textarea, form button')].filter(
+    (el) => !el.matches(':disabled') && el.closest('fieldset[disabled]') === null,
+  );
+
+describe('devolución: cuenta «solo para mirar» (modo lectura)', () => {
+  beforeEach(() => {
+    route.detalle = detalleDeLaDevolucion;
+    soloLectura = true;
+  });
+
+  it('se abre como «Ver devolución»: datos a la vista, todo apagado, sin Guardar ni Eliminar, con una sola nota', async () => {
+    await mount(EDITAR);
+    expect(document.querySelector('h1')!.textContent).toBe('Ver devolución');
+    expect(radioElegido()).toBe('Vencimiento');
+    expect(clienteElegido()).toBe('Cooperativa Sur');
+    expect(textarea().value).toBe('Latas vencidas');
+    expect(controlesVivos()).toEqual([]);
+    expect(radios().every((r) => r.disabled || r.closest('fieldset[disabled]') !== null)).toBe(true);
+    expect(buttonByText('Guardar')).toBeUndefined();
+    expect(buttonByText('Eliminar')).toBeUndefined();
+    expect(document.querySelectorAll('[data-solo-lectura-nota]')).toHaveLength(1);
+    expect(document.querySelector('[data-solo-lectura-campos]')!.className).toContain('min-w-0');
+    expect(volverLink()).toBeDefined();
+    expect(updates()).toHaveLength(0);
+    expect(deletes()).toHaveLength(0);
+  });
+
+  it('mandar el formulario igual (Enter) no guarda nada', async () => {
+    await mount(EDITAR);
+    await act(async () => {
+      document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(updates()).toHaveLength(0);
+    expect(inserts()).toHaveLength(0);
+  });
+
+  it('con la cuenta al día sigue como «Editar devolución», con Guardar y Eliminar', async () => {
+    soloLectura = false;
+    await mount(EDITAR);
+    expect(document.querySelector('h1')!.textContent).toBe('Editar devolución');
+    expect(buttonByText('Guardar devolución')).toBeDefined();
+    expect(buttonByText('Eliminar devolución')).toBeDefined();
   });
 });

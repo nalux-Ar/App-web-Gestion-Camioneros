@@ -7,6 +7,7 @@
  *
  * Cómo se activa (en la consola del navegador, y recargar):
  *   localStorage.setItem('elan:simular-suscripcion', 'prueba')       // o 'al_dia', 'gracia', 'solo_lectura'
+ *                                                                    // o 'sin_prueba' (solo para mirar: su correo ya usó la prueba)
  *   localStorage.setItem('elan:simular-admin', '1')                  // la cuenta pasa a ser la de la dueña (panel /cuentas)
  * Se desactiva con `localStorage.removeItem(...)`. Los datos son inventados.
  */
@@ -14,6 +15,8 @@ import { esSituacion, type CuentaSuscripcion, type MiSuscripcion, type Situacion
 
 export const CLAVE_SIMULAR_SUSCRIPCION = 'elan:simular-suscripcion';
 export const CLAVE_SIMULAR_ADMIN = 'elan:simular-admin';
+/** Valor extra de la clave de arriba: «solo para mirar», pero porque el correo ya había usado la prueba gratis. */
+export const SIMULAR_SIN_PRUEBA = 'sin_prueba';
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 
@@ -28,8 +31,12 @@ function leerClave(clave: string): string | null {
 const enDias = (ahora: Date, dias: number) => new Date(ahora.getTime() + dias * DIA_MS).toISOString();
 
 /** Los datos de una cuenta inventada en esa situación. */
-export function suscripcionDeEjemplo(situacion: Situacion, ahora: Date = new Date()): MiSuscripcion {
-  const base = { ahora: ahora.toISOString(), puede_escribir: situacion !== 'solo_lectura' };
+export function suscripcionDeEjemplo(situacion: Situacion, ahora: Date = new Date(), sinPrueba = false): MiSuscripcion {
+  const base = {
+    ahora: ahora.toISOString(),
+    puede_escribir: situacion !== 'solo_lectura',
+    sin_prueba: sinPrueba && situacion === 'solo_lectura',
+  };
   switch (situacion) {
     case 'prueba':
       return {
@@ -82,9 +89,10 @@ export function suscripcionDeEjemplo(situacion: Situacion, ahora: Date = new Dat
   }
 }
 
-/** Si `localStorage['elan:simular-suscripcion']` tiene una situación válida, los datos de esa situación; si no, `null`. */
+/** Si `localStorage['elan:simular-suscripcion']` tiene una situación válida (o `sin_prueba`), los datos de esa situación; si no, `null`. */
 export function suscripcionSimulada(): MiSuscripcion | null {
   const valor = leerClave(CLAVE_SIMULAR_SUSCRIPCION);
+  if (valor === SIMULAR_SIN_PRUEBA) return suscripcionDeEjemplo('solo_lectura', new Date(), true);
   return esSituacion(valor) ? suscripcionDeEjemplo(valor) : null;
 }
 

@@ -238,10 +238,10 @@ describe('la ayuda de «Quitar gastos del viaje»', () => {
 describe('«Reportar un problema» en la ayuda de Inicio y de Configuración', () => {
   const FRASE = 'Si algo falla o se ve raro, usa «Reportar un problema».';
   // [pantalla, su ayuda, cuántos puntos tiene APAGADO]: Inicio tiene 4 (el camión, los dos botones grandes, los dos accesos y
-  // Configuración); Configuración, 3. Con la función visible, uno más (el de Reportar); y nunca más de 5.
+  // Configuración); Configuración, 4 (el último, «Borrar mi cuenta»). Con la función visible, uno más (el de Reportar); y nunca más de 5.
   const CAMBIAN: Array<[string, (reportarVisible: boolean) => AyudaPantalla, number]> = [
     ['Inicio', pantallas.ayudaInicio, 4],
-    ['Configuración', pantallas.ayudaConfiguracion, 3],
+    ['Configuración', pantallas.ayudaConfiguracion, 4],
   ];
 
   it.each(CAMBIAN)('%s, APAGADO: sus puntos y ninguno nombra la función', (_nombre, ayuda, puntos) => {

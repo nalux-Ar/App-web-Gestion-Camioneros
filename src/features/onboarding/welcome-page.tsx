@@ -12,6 +12,7 @@ import { useMember } from '@/features/member/use-member';
 import { FormError } from '@/features/auth/components/form-error';
 import { NETWORK_ERROR_MESSAGE } from '@/features/auth/auth-errors';
 import { classifyDataError } from '@/lib/data-errors';
+import { MENSAJE_SUSCRIPCION_VENCIDA } from '@/features/suscripcion/suscripcion-textos';
 
 const MAX_NOMBRE_LENGTH = 200;
 
@@ -67,10 +68,15 @@ export function WelcomePage() {
 
     // `rpcError` es un objeto plano de PostgREST (no un Error): la falla de red
     // llega como { message: 'TypeError: Failed to fetch', code: '' }.
+    const clase = classifyDataError(rpcError);
+    // PT402: la cuenta ya nace «solo para mirar» (su correo ya usó la prueba gratis, migración 021) y la base rechazó el alta. Hoy el
+    // alta no se frena por eso, pero si algún día lo hiciera, no se muestra un «Prueba de nuevo» que nunca puede funcionar.
     setError(
-      classifyDataError(rpcError) === 'network'
+      clase === 'network'
         ? NETWORK_ERROR_MESSAGE
-        : 'No pudimos crear tu cuenta. Prueba de nuevo.',
+        : clase === 'payment'
+          ? MENSAJE_SUSCRIPCION_VENCIDA
+          : 'No pudimos crear tu cuenta. Prueba de nuevo.',
     );
   }
 

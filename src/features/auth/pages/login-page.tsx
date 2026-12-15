@@ -1,5 +1,6 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { CheckCircle2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,6 +16,13 @@ import { FormError } from '../components/form-error';
 import { mapAuthError } from '../auth-errors';
 import { FilaDeEnlacesLegales } from '@/features/legal/enlaces-legales';
 import { estadoConCorreo, leerCorreoDeState } from '../correo-en-transito';
+import {
+  avisoPendiente,
+  leerCuentaBorradaDeState,
+  limpiarAviso,
+  TEXTO_DE_AVISO,
+  type TipoDeAviso,
+} from '../cuenta-borrada-en-transito';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -25,6 +33,12 @@ export function LoginPage() {
   // Si viene de «¿Olvidaste tu contraseña?» (botón «Volver a ingresar»), el correo que ya había escrito llega por el `state` del
   // enrutador (nunca por la URL ni por el storage); `leerCorreoDeState` descarta todo lo que no sea un correo razonable.
   const [email, setEmail] = useState(() => leerCorreoDeState(location.state));
+  // «Tu cuenta se borró.»: se lee una vez, al llegar (un `state` que no es exactamente `true` no muestra nada).
+  const [aviso] = useState<TipoDeAviso | null>(() => avisoPendiente() ?? (leerCuentaBorradaDeState(location.state) ? 'cuenta-borrada' : null));
+  // El flag de módulo se consume una vez ya montada la pantalla (no en el inicializador: React puede correrlo dos veces).
+  useEffect(() => {
+    limpiarAviso();
+  }, []);
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +92,13 @@ export function LoginPage() {
         <form onSubmit={handleSubmit} noValidate>
           <CardContent className="space-y-4">
             <OfflineBanner />
+            {/* Llega desde «Borrar mi cuenta» (por el `state` del enrutador): un aviso, no un error. */}
+            {aviso ? (
+              <p role="status" className="flex items-start gap-2 rounded-lg border border-border bg-muted px-4 py-3 text-base font-medium">
+                <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-success" aria-hidden="true" />
+                {TEXTO_DE_AVISO[aviso]}
+              </p>
+            ) : null}
             <FormError message={error} />
             <EmailField value={email} onChange={setEmail} disabled={submitting} />
             <div className="space-y-4">

@@ -6,6 +6,7 @@ import { ListSkeleton } from '@/components/shared/list-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
 import { VolverLink } from '@/components/shared/volver-link';
 import { AYUDA_DEVOLUCION_FORM } from '@/features/ayuda/ayuda-pantallas';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
 import { estadoDesdeCliente, leerDesdeCliente, rutaDelCliente } from '@/features/clientes/cliente-navegacion';
 import { useClientes } from '@/features/clientes/use-clientes';
 import { useViajeVista } from '@/features/viajes/use-viajes';
@@ -81,7 +82,9 @@ export function DevolucionFormPage({ modo }: DevolucionFormPageProps) {
   const entregas = viaje.data?.entregas;
   const idsClientesDelViaje = useMemo(() => (entregas ?? []).map((entrega) => entrega.cliente_id), [entregas]);
 
-  const titulo = modo === 'nuevo' ? 'Nueva devolución' : 'Editar devolución';
+  // Solo para mirar: la edición pasa a ser «Ver» (el formulario se muestra en modo lectura).
+  const soloLectura = useSoloLectura();
+  const titulo = modo === 'nuevo' ? 'Nueva devolución' : soloLectura ? 'Ver devolución' : 'Editar devolución';
 
   let contenido;
   if (viajeId === null) {

@@ -267,3 +267,46 @@ describe('ingreso: la contraseña con el botón «Ver contraseña»', () => {
     expect(clave().compareDocumentPosition(botonVer()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+// «Borrar mi cuenta» termina en «Ingresar» con el aviso «Tu cuenta se borró.» (por el `state` del enrutador, como el correo).
+describe('ingreso: el aviso «Tu cuenta se borró.»', () => {
+  const aviso = () => app.querySelector('[role="status"]');
+
+  it('sin state no hay aviso', () => {
+    expect(aviso()).toBeNull();
+    expect(app.textContent).not.toContain('Tu cuenta se borró.');
+  });
+
+  it('con `cuentaBorrada: true` en el state, lo muestra como un aviso (no como un error) y deja el correo vacío', async () => {
+    await montarConEntrada({ pathname: '/ingresar', state: { cuentaBorrada: true } });
+    expect(aviso()!.textContent).toBe('Tu cuenta se borró.');
+    expect(app.querySelector('[role="alert"]')).toBeNull();
+    expect(correo().value).toBe('');
+  });
+
+  it.each<[string, unknown]>([
+    ['el texto «true»', { cuentaBorrada: 'true' }],
+    ['un 1', { cuentaBorrada: 1 }],
+    ['false', { cuentaBorrada: false }],
+    ['un objeto', { cuentaBorrada: {} }],
+    ['otra clave', { borrada: true }],
+    ['un state suelto', true],
+  ])('no lo muestra con una entrada que no es exactamente `true` (%s)', async (_nombre, state) => {
+    await montarConEntrada({ pathname: '/ingresar', state });
+    expect(aviso()).toBeNull();
+  });
+
+  it('NO lo lee de la URL', async () => {
+    await montarConEntrada('/ingresar?cuentaBorrada=true');
+    expect(aviso()).toBeNull();
+  });
+
+  it('el aviso no impide ingresar: se puede escribir y mandar como siempre', async () => {
+    h.signIn.mockResolvedValue({ error: null });
+    await montarConEntrada({ pathname: '/ingresar', state: { cuentaBorrada: true } });
+    await escribir(correo(), CORREO);
+    await escribir(clave(), 'ClaveDePrueba1');
+    await enviar();
+    expect(h.signIn).toHaveBeenCalledTimes(1);
+  });
+});

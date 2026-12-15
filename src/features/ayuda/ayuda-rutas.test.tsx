@@ -102,7 +102,7 @@ const PANTALLAS: Pantalla[] = [
  * Dentro de la app pero sin "i" a propósito (`cuentas`, el panel de la dueña de la plataforma, que ve una sola persona; `reportar`; con la función oculta, además, redirige a Inicio: ver
  * `router.test.tsx`), o que solo redirigen (`reportes`). `reportar` tiene que seguir estando en `router.tsx` aunque esté oculta.
  */
-const SIN_AYUDA = ['reportar', 'cuentas'];
+const SIN_AYUDA = ['reportar', 'cuentas', 'configuracion/borrar-cuenta'];
 const REDIRECCIONES = ['reportes'];
 
 /** Las rutas de la app logueada (las de adentro del `AppShell`), leídas de `router.tsx`. */

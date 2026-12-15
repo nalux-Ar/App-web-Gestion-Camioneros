@@ -3,6 +3,9 @@ import { Navigate, useLocation } from 'react-router';
 
 import { FullScreenLoader } from '@/components/shared/full-screen-loader';
 import { ErrorRetry } from '@/components/shared/error-retry';
+import { RUTA_BORRAR_CUENTA } from '@/features/configuracion/borrar-cuenta-ruta';
+import { SesionDeCuentaBorrada } from '@/features/configuracion/sesion-de-cuenta-borrada';
+import { hayCuentaBorradaConSesionAbierta } from '@/features/auth/cuenta-borrada-en-transito';
 import { useAuth } from '@/features/auth/use-auth';
 import { puedeHaberSesionGuardada } from '@/features/borrador/borrador-almacen';
 import { useMember } from '@/features/member/use-member';
@@ -70,6 +73,8 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   if (status === 'loading') return <FullScreenLoader />;
 
   if (!session) {
+    // «Borrar mi cuenta»: al cerrarse la sesión no se vuelve a esa pantalla al ingresar (es lo último que se quiere repetir).
+    if (location.pathname === RUTA_BORRAR_CUENTA) return <Navigate to="/ingresar" replace />;
     const target = `${location.pathname}${location.search}`;
     const volver = encodeURIComponent(target);
     return <Navigate to={`/ingresar?volver=${volver}`} replace />;
@@ -95,6 +100,9 @@ export function RequireGuest({ children }: { children: ReactNode }) {
  *  corte de señal. */
 export function RequireMember({ children }: { children: ReactNode }) {
   const { member, status, error, refetch } = useMember();
+
+  // Se borró la cuenta pero este equipo no pudo cerrar la sesión: el usuario ya no existe, así que ni «Bienvenida» ni la app.
+  if (hayCuentaBorradaConSesionAbierta()) return <SesionDeCuentaBorrada />;
 
   if (status === 'idle' || status === 'loading') return <FullScreenLoader />;
 

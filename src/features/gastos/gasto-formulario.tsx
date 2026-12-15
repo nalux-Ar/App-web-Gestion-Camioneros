@@ -11,7 +11,8 @@ import { MultiChoiceGroup } from '@/components/shared/multi-choice-group';
 import { NumberField } from '@/components/shared/number-field';
 import { SelectField } from '@/components/shared/select-field';
 import { SubmitBar } from '@/components/shared/submit-bar';
-import { NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
+import { CamposSoloParaVer, NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { TextareaField } from '@/components/shared/textarea-field';
 import { Button } from '@/components/ui/button';
 import type { CamionDeLista } from '@/features/camiones/camion';
@@ -374,6 +375,9 @@ export function GastoFormulario({
   const queryClient = useQueryClient();
   const tenantId = useTenantId();
   const editando = gasto !== undefined;
+  // Cuenta «solo para mirar» y un gasto ya cargado: esta pantalla es la única forma de VER el gasto. Se muestra en modo lectura (todo apagado,
+  // sin «Guardar» ni «Eliminar»). El alta nunca llega acá en solo lectura (el router la reemplaza por un panel).
+  const soloVer = useSoloLectura() && editando;
   const delBorrador = editando ? undefined : borrador;
   // Fijo mientras viva el formulario: de acá salen lo que se muestra, las claves y el modo conservador.
   const [recuperado] = useState(() => delBorrador?.recuperado ?? null);
@@ -504,7 +508,7 @@ export function GastoFormulario({
   // El pliegue se ve abierto si ya se abrió O si tiene algo adentro (derivado de lo escrito y del viaje: un pliegue cerrado no puede
   // esconder datos, ni al editar, ni al llegar desde un viaje, ni cuando una nota pasa a otra categoría).
   const hayDatosAdentro = hayDatosEnElPliegue({ viajeId, notas: clavesConNota.map((clave) => bloqueDe(carga, clave).descripcion) });
-  const pliegueVisible = pliegueAbierto || hayDatosAdentro;
+  const pliegueVisible = pliegueAbierto || hayDatosAdentro || soloVer;
   // Lo que se vio abierto queda abierto: se recuerda acá, en un solo lugar, para que no se pliegue bajo el dedo al borrar la nota, al
   // elegir «Sin viaje» o al cambiar de categoría. Es un ajuste de estado durante el render (condicional: React vuelve a dibujar antes de
   // pintar), así no depende de que cada campo o manejador se acuerde de hacerlo.
@@ -1098,6 +1102,7 @@ export function GastoFormulario({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (soloVer) return; // solo para mirar: nada se envía
     if (reinicioEnCursoRef.current) return; // «Empezar de nuevo» está revisando: no se guarda
     setFalloElReinicio(false);
     // Solo importa en un recuperado (los demás no envuelven los campos): ver el efecto del foco.
@@ -1334,7 +1339,7 @@ export function GastoFormulario({
       today={today}
       value={fecha}
       onChange={handleFechaChange}
-      abierta={fechaPlegada.visible}
+      abierta={fechaPlegada.visible || soloVer}
       onAbrir={abrirFecha}
       error={errores.compartidos.fecha}
     />
@@ -1520,7 +1525,7 @@ export function GastoFormulario({
 
         {/* Solo un recuperado envuelve los campos, para apagarlos mientras trabaja; `min-w-0`: un `fieldset` no se achica solo. */}
         {recuperado === null ? (
-          campos
+          <CamposSoloParaVer activo={soloVer}>{campos}</CamposSoloParaVer>
         ) : (
           <fieldset ref={camposRef} disabled={camposApagados} className="min-w-0 space-y-5">
             {campos}
@@ -1559,17 +1564,19 @@ export function GastoFormulario({
           </>
         ) : null}
 
-        <SubmitBar
-          pending={pending}
-          lento={lento}
-          error={error}
-          retryable={retryable}
-          label={varias ? botonGuardarGastos(cantidad) : 'Guardar gasto'}
-          disabled={sinSalida || revisandoReinicio}
-        />
+        {soloVer ? null : (
+          <SubmitBar
+            pending={pending}
+            lento={lento}
+            error={error}
+            retryable={retryable}
+            label={varias ? botonGuardarGastos(cantidad) : 'Guardar gasto'}
+            disabled={sinSalida || revisandoReinicio}
+          />
+        )}
       </form>
 
-      {gasto ? (
+      {gasto && !soloVer ? (
         <div className="border-t border-border pt-6">
           <ConfirmDelete
             label="Eliminar gasto"

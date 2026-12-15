@@ -5,7 +5,7 @@
 -- tenant, y verifica —simulando cada usuario con set local role +
 -- request.jwt.claims— que el aislamiento entre tenants, el anti
 -- auto-promoción de rol y las FK anti-referencia-cruzada funcionan. Las
--- secciones 11 a 28 cubren además las migraciones 005 a 020, el vínculo
+-- secciones 11 a 30 cubren además las migraciones 005 a 022, el vínculo
 -- gasto <-> viaje de la Etapa 3 (que no tiene migración propia), las
 -- devoluciones de la Etapa 4 (la 008 agrega su client_ref), los clientes
 -- de la Etapa 5a (la 009 agrega su client_ref) y los camiones de la Etapa 5b
@@ -16,7 +16,9 @@
 -- problemas (la 016), el recorrido de bienvenida (la 017), el detalle de
 -- "Gastos varios" del Resumen (la 018) y la función que suma varios gastos a un
 -- viaje (la 019) y la suscripción (la 020: prueba de 30 días, meses sumados a mano
--- por la dueña de la plataforma y bloqueo en solo lectura).
+-- por la dueña de la plataforma y bloqueo en solo lectura) y el borrado de la propia
+-- cuenta con una sola prueba gratis por correo (la 021: huellas de correo, sin_prueba
+-- y borrar_mi_cuenta) y el bloqueo en solo lectura del nombre de la cuenta y del camión activo (la 022).
 --
 -- Cómo correrlo: pegar el archivo ENTERO en el SQL Editor de Supabase
 -- (conectado como el rol `postgres`) y ejecutarlo de una sola vez,
@@ -28,12 +30,13 @@
 -- 013_bloquear_cambio_de_id.sql, 014_resumen.sql,
 -- 015_resumen_mensual_fechas_finitas.sql, 016_reportes.sql,
 -- 017_tour_version_vista.sql, 018_resumen_gastos_varios.sql,
--- 019_vincular_gastos_a_viaje.sql y 020_suscripciones.sql
--- (las secciones 11 a 28 usan sus columnas y funciones; la sección 23 requiere
+-- 019_vincular_gastos_a_viaje.sql, 020_suscripciones.sql y
+-- 021_borrar_cuenta.sql y 022_solo_lectura_nombre_y_camion.sql (las secciones 11 a 30 usan sus columnas y funciones; la sección 23 requiere
 -- 014 y 015, la 24 requiere 016 (y 014/015 para su caso 24.16), la 25
 -- requiere 017, la 26 requiere 018, la 27 requiere 019 (y 014/015 para su caso
--- 27.21) y la 28 requiere 020 (y 007 y 010 para las funciones que prueba, y 016
--- para reportes); la 16 no necesita ninguna migración propia; la 004 no hace falta para
+-- 27.21), la 28 requiere 020 (y 007 y 010 para las funciones que prueba, y 016
+-- para reportes) y la 29 requiere 021 (y 020, 016 y 010 para las cuentas con datos y
+-- pgcrypto en el esquema extensions, y la 30 requiere 022, 021 y 020); la 16 no necesita ninguna migración propia; la 004 no hace falta para
 -- este test).
 -- NO agregar BEGIN/COMMIT: el SQL Editor ya manda todo
 -- el script como una única simple-query, que Postgres envuelve
@@ -58,7 +61,7 @@
 -- en cada bloque, así que un fallo esperado (o inesperado) en un caso
 -- no aborta el resto del script.
 --
--- OJO — sección 10 (la única que toca la sesión; le siguen las secciones 11 a 28 y el resumen): intenta
+-- OJO — sección 10 (la única que toca la sesión; le siguen las secciones 11 a 29 y el resumen): intenta
 -- simular de verdad cómo se conecta PostgREST (rol 'authenticator', con
 -- SET ROLE por request) usando SET SESSION AUTHORIZATION, pero SOLO si
 -- el rol con el que está conectado el SQL Editor es superuser. En
@@ -7047,7 +7050,7 @@ $$;
 
 do $$
 declare
-  c_caso constant text := '21.4 Migración 012: fn_validar_camion_activo es SECURITY INVOKER con search_path fijo y sin EXECUTE para anon, authenticated ni public; trg_15_validar_camion_activo es BEFORE INSERT OR UPDATE OF camion_activo_id (solo esa columna), FOR EACH ROW y habilitado; los BEFORE UPDATE de miembros disparan 10 -> 15 -> 20 y trg_20_set_updated_at no tiene lista de columnas (también avanza updated_at al cambiar el camión activo)';
+  c_caso constant text := '21.4 Migración 012: fn_validar_camion_activo es SECURITY INVOKER con search_path fijo y sin EXECUTE para anon, authenticated ni public; trg_15_validar_camion_activo es BEFORE INSERT OR UPDATE OF camion_activo_id (solo esa columna), FOR EACH ROW y habilitado; los BEFORE UPDATE de miembros disparan 05 (bloqueo de solo lectura, 022) -> 10 -> 15 -> 20 y trg_20_set_updated_at no tiene lista de columnas (también avanza updated_at al cambiar el camión activo)';
   v_fn oid; v_invoker boolean; v_path boolean; v_anon boolean; v_auth boolean; v_public boolean;
   v_trg int; v_cols text[]; v_orden text[]; v_upd_cols int;
 begin
@@ -7077,7 +7080,7 @@ begin
   perform public._test_chk(c_caso,
     v_fn is not null and v_invoker and v_path and v_anon is false and v_auth is false and v_public is false
       and v_trg = 1 and v_cols = array['camion_activo_id']::text[]
-      and v_orden = array['trg_10_bloquear_cambio_rol', 'trg_15_validar_camion_activo', 'trg_20_set_updated_at']::text[]
+      and v_orden = array['trg_05_bloquear_solo_lectura', 'trg_10_bloquear_cambio_rol', 'trg_15_validar_camion_activo', 'trg_20_set_updated_at']::text[]
       and v_upd_cols = 0,
     format('función=%s invoker=%s search_path=%s EXECUTE anon=%s authenticated=%s public=%s | trigger ok=%s columnas=%s | BEFORE UPDATE en orden: %s | columnas de trg_20=%s',
       v_fn is not null, v_invoker, v_path, v_anon, v_auth, v_public, v_trg, v_cols, v_orden, v_upd_cols));
@@ -9850,7 +9853,7 @@ $$;
 
 do $$
 declare
-  c_caso constant text := '25.1 Migración 017: miembros.tour_version_vista es smallint NOT NULL con default 0, con el CHECK miembros_tour_version_vista_chk (de 0 a 1000) y comentario; los triggers de miembros siguen siendo los mismos tres (trg_10_bloquear_cambio_rol, trg_15_validar_camion_activo y trg_20_set_updated_at)';
+  c_caso constant text := '25.1 Migración 017: miembros.tour_version_vista es smallint NOT NULL con default 0, con el CHECK miembros_tour_version_vista_chk (de 0 a 1000) y comentario; los triggers de miembros son los mismos tres (trg_10_bloquear_cambio_rol, trg_15_validar_camion_activo y trg_20_set_updated_at) más el bloqueo de solo lectura de la 022 (trg_05_bloquear_solo_lectura)';
   v_col text; v_chk text; v_com boolean; v_trg text;
 begin
   select format_type(a.atttypid, a.atttypmod) || ':' || case when a.attnotnull then 'nn' else 'null' end
@@ -9866,7 +9869,7 @@ begin
   perform public._test_chk(c_caso,
     v_col = 'smallint:nn:0' and v_com
       and v_chk = 'CHECK (((tour_version_vista >= 0) AND (tour_version_vista <= 1000)))'
-      and v_trg = 'trg_10_bloquear_cambio_rol trg_15_validar_camion_activo trg_20_set_updated_at',
+      and v_trg = 'trg_05_bloquear_solo_lectura trg_10_bloquear_cambio_rol trg_15_validar_camion_activo trg_20_set_updated_at',
     format('columna=%s comentario=%s | check=%s | triggers=%s', v_col, v_com, v_chk, v_trg));
 exception when others then
   perform public._test_chk(c_caso, false, sqlerrm);
@@ -11759,7 +11762,7 @@ $$;
 -- 28.2 Columnas y tipos
 do $$
 declare
-  c_caso constant text := '28.2 Columnas: suscripciones (transportista_id, estado, fin_prueba, pagado_hasta, created_at, updated_at) y suscripciones_historial (id, transportista_id, admin_user_id, creado_at, pagado_hasta_antes, pagado_hasta_despues, client_ref) con sus tipos y su nulabilidad; los CHECK de estado rechazan un estado inválido y «pagada» sin fecha de pago';
+  c_caso constant text := '28.2 Columnas: suscripciones (transportista_id, estado, fin_prueba, pagado_hasta, created_at, updated_at, sin_prueba [021]) y suscripciones_historial (id, transportista_id, admin_user_id, creado_at, pagado_hasta_antes, pagado_hasta_despues, client_ref) con sus tipos y su nulabilidad; los CHECK de estado rechazan un estado inválido y «pagada» sin fecha de pago';
   v_s text[]; v_h text[]; v_chk1 text; v_chk2 text;
 begin
   select array_agg(column_name || ':' || data_type || ':' || is_nullable order by ordinal_position) into v_s
@@ -11770,7 +11773,8 @@ begin
   v_chk2 := public._test_s28_intentar(format($q$update public.suscripciones set estado = 'pagada', pagado_hasta = null where transportista_id = %L$q$, public._test_get('s28_c_id')));
   perform public._test_chk(c_caso,
     v_s = array['transportista_id:uuid:NO', 'estado:text:NO', 'fin_prueba:timestamp with time zone:NO',
-                'pagado_hasta:timestamp with time zone:YES', 'created_at:timestamp with time zone:NO', 'updated_at:timestamp with time zone:NO']
+                'pagado_hasta:timestamp with time zone:YES', 'created_at:timestamp with time zone:NO', 'updated_at:timestamp with time zone:NO',
+                'sin_prueba:boolean:NO']
       and v_h = array['id:bigint:NO', 'transportista_id:uuid:NO', 'admin_user_id:uuid:NO', 'creado_at:timestamp with time zone:NO',
                       'pagado_hasta_antes:timestamp with time zone:YES', 'pagado_hasta_despues:timestamp with time zone:NO', 'client_ref:uuid:NO']
       and v_chk1 like '23514|%' and v_chk2 like '23514|%',
@@ -11783,13 +11787,13 @@ $$;
 -- 28.3 Funciones del front: contrato exacto, permisos y search_path
 do $$
 declare
-  c_caso constant text := '28.3 Contrato de las 4 funciones del front: mi_suscripcion(), soy_admin_elan(), admin_listar_suscripciones() y admin_sumar_mes(uuid, uuid) con exactamente las columnas y tipos acordados, SECURITY DEFINER con search_path fijo, comentario, EXECUTE solo para authenticated (ni anon ni public)';
+  c_caso constant text := '28.3 Contrato de las 4 funciones del front: mi_suscripcion() (con sin_prueba al final, desde la 021), soy_admin_elan(), admin_listar_suscripciones() y admin_sumar_mes(uuid, uuid) con exactamente las columnas y tipos acordados, SECURITY DEFINER con search_path fijo, comentario, EXECUTE solo para authenticated (ni anon ni public)';
   v_mal text := '';
   r record;
 begin
   for r in
     select * from (values
-      ('mi_suscripcion', '', 'TABLE(situacion text, estado text, fin_prueba timestamp with time zone, pagado_hasta timestamp with time zone, vence_el timestamp with time zone, fin_gracia timestamp with time zone, dias_restantes integer, dias_gracia_restantes integer, puede_escribir boolean, ahora timestamp with time zone)'),
+      ('mi_suscripcion', '', 'TABLE(situacion text, estado text, fin_prueba timestamp with time zone, pagado_hasta timestamp with time zone, vence_el timestamp with time zone, fin_gracia timestamp with time zone, dias_restantes integer, dias_gracia_restantes integer, puede_escribir boolean, ahora timestamp with time zone, sin_prueba boolean)'),
       ('soy_admin_elan', '', 'boolean'),
       ('admin_listar_suscripciones', '', 'TABLE(transportista_id uuid, nombre text, email text, estado text, situacion text, fin_prueba timestamp with time zone, pagado_hasta timestamp with time zone, vence_el timestamp with time zone, dias_restantes integer)'),
       ('admin_sumar_mes', 'p_transportista_id uuid, p_client_ref uuid', 'TABLE(transportista_id uuid, nombre text, email text, estado text, situacion text, fin_prueba timestamp with time zone, pagado_hasta timestamp with time zone, vence_el timestamp with time zone, dias_restantes integer)')
@@ -12505,13 +12509,13 @@ exception when others then
 end
 $$;
 
--- 28.31 En solo lectura se sigue leyendo y andan miembros, transportistas (nombre) y reportes
+-- 28.31 En solo lectura se sigue leyendo y andan el tema y el color de miembros y los reportes (el nombre y el camión activo se bloquean desde la 022: ver sección 30)
 select public._test_s28_jwt(public._test_get('uid_a_admin'));
 set local role authenticated;
 
 do $$
 declare
-  c_caso constant text := '28.31 En solo lectura se sigue leyendo (viajes, gastos, mi_suscripcion) y NO se bloquean: el tema y el color de miembros, la fila de miembros (camion_activo_id), el nombre de transportistas (admin) ni el insert de reportes';
+  c_caso constant text := '28.31 En solo lectura se sigue leyendo (viajes, gastos, mi_suscripcion) y NO se bloquean: el tema y el color de miembros ni el insert de reportes; el nombre de la cuenta (transportistas, admin) sí se bloquea con PT402 y no cambia (022)';
   v_leer int; v_sit text; v_a text; v_b text; v_c text; v_d text; v_nombre text; v_tema text; v_color text; v_rep int;
 begin
   select count(*) into v_leer from public.viajes;
@@ -12527,8 +12531,8 @@ begin
     v_rep := 1;
   end if;
   perform public._test_chk(c_caso,
-    v_leer > 0 and v_sit = 'solo_lectura' and v_a = 'OK' and v_b = 'OK' and v_c = 'OK' and v_d = 'OK'
-      and v_nombre = 'Transportes A S28' and v_tema = 'light' and v_color = '#112233' and v_rep = 1,
+    v_leer > 0 and v_sit = 'solo_lectura' and v_a = 'OK' and v_b = 'OK' and v_c = 'OK' and v_d like 'PT402|suscripcion_vencida|%'
+      and v_nombre = 'Transportes A SRL' and v_tema = 'light' and v_color = '#112233' and v_rep = 1,
     format('viajes leídos=%s situacion=%s | tema=%s color=%s miembros=%s | nombre=%s (%s) | reporte=%s', v_leer, v_sit, v_a, v_b, v_c, v_d, v_nombre, v_rep));
 exception when others then
   perform public._test_chk(c_caso, false, sqlerrm);
@@ -12737,28 +12741,48 @@ returns text[] language sql stable as $$
           and t.tgtype = 30)
 $$;
 
+-- Desde la 022: transportistas (UPDATE OF nombre) y miembros (UPDATE OF camion_activo_id) llevan el mismo
+-- trigger pero SOLO en esa columna: BEFORE (2) + UPDATE (16) = 18, de sentencia, habilitado, con lista de columnas.
+create function public._test_s28_parciales()
+returns text[] language sql stable as $$
+  select array_agg(t.tgrelid::regclass::text || '.' || (
+           select string_agg(a.attname::text, ',' order by a.attname)
+             from unnest(t.tgattr::int2[]) k(attnum) join pg_attribute a on a.attrelid = t.tgrelid and a.attnum = k.attnum)
+         order by t.tgrelid::regclass::text)
+    from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+   where not t.tgisinternal and t.tgenabled = 'O' and t.tgname = 'trg_05_bloquear_solo_lectura'
+     and p.proname = 'fn_bloquear_solo_lectura' and p.pronamespace = 'public'::regnamespace
+     and t.tgtype = 18 and cardinality(t.tgattr::int2[]) > 0
+$$;
+
 do $$
 declare
-  c_caso constant text := '28.38 Inventario: ninguna tabla de public queda fuera del bloqueo, salvo las exentas a propósito (transportistas, miembros, reportes, suscripciones, suscripciones_historial, que existen y NO llevan el trigger); y las 7 que lo llevan son exactamente viajes, entregas, gastos, clientes, devoluciones, camiones y categorias_gasto, con trg_05_bloquear_solo_lectura BEFORE de sentencia en INSERT, UPDATE y DELETE';
-  v_sin text[]; v_con text[]; v_exentas int; v_exentas_con_trigger int; v_nombres int;
+  c_caso constant text := '28.38 Inventario: ninguna tabla de public queda fuera del bloqueo, salvo las exentas a propósito (reportes, suscripciones, suscripciones_historial, que NO llevan el trigger; transportistas y miembros lo llevan SOLO en una columna, desde la 022); las 7 de negocio que lo llevan entero son exactamente viajes, entregas, gastos, clientes, devoluciones, camiones y categorias_gasto, con trg_05_bloquear_solo_lectura BEFORE de sentencia en INSERT, UPDATE y DELETE; y transportistas (UPDATE OF nombre) y miembros (UPDATE OF camion_activo_id) llevan uno solo cada una, BEFORE UPDATE de sentencia y nada más';
+  v_sin text[]; v_con text[]; v_exentas int; v_exentas_con_trigger int; v_nombres int; v_parc text[]; v_pt int;
 begin
   v_sin := public._test_s28_sin_bloqueo();
   select array_agg(distinct t.tgrelid::regclass::text order by t.tgrelid::regclass::text) into v_con
     from pg_trigger t join pg_proc p on p.oid = t.tgfoid
-   where not t.tgisinternal and p.proname = 'fn_bloquear_solo_lectura' and p.pronamespace = 'public'::regnamespace;
+   where not t.tgisinternal and p.proname = 'fn_bloquear_solo_lectura' and p.pronamespace = 'public'::regnamespace
+     and t.tgtype = 30;
   select count(*) into v_exentas from pg_class c
    where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
      and c.relname in ('transportistas', 'miembros', 'reportes', 'suscripciones', 'suscripciones_historial');
   select count(*) into v_exentas_con_trigger from pg_trigger t join pg_proc p on p.oid = t.tgfoid
    where not t.tgisinternal and p.proname = 'fn_bloquear_solo_lectura'
-     and t.tgrelid::regclass::text in ('transportistas', 'miembros', 'reportes', 'suscripciones', 'suscripciones_historial');
+     and t.tgrelid::regclass::text in ('reportes', 'suscripciones', 'suscripciones_historial');
   select count(*) into v_nombres from pg_trigger t
    where not t.tgisinternal and t.tgname = 'trg_05_bloquear_solo_lectura'
      and t.tgrelid::regclass::text in ('camiones', 'categorias_gasto', 'clientes', 'devoluciones', 'entregas', 'gastos', 'viajes');
+  v_parc := public._test_s28_parciales();
+  select count(*) into v_pt from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+   where not t.tgisinternal and p.proname = 'fn_bloquear_solo_lectura' and p.pronamespace = 'public'::regnamespace
+     and t.tgrelid::regclass::text in ('transportistas', 'miembros');
   perform public._test_chk(c_caso,
     v_sin is null and v_exentas = 5 and v_exentas_con_trigger = 0 and v_nombres = 7
-      and v_con = array['camiones', 'categorias_gasto', 'clientes', 'devoluciones', 'entregas', 'gastos', 'viajes']::text[],
-    format('tablas sin bloqueo=%s | con bloqueo=%s | exentas que existen=%s | exentas con trigger=%s | triggers trg_05=%s', v_sin, v_con, v_exentas, v_exentas_con_trigger, v_nombres));
+      and v_con = array['camiones', 'categorias_gasto', 'clientes', 'devoluciones', 'entregas', 'gastos', 'viajes']::text[]
+      and v_parc = array['miembros.camion_activo_id', 'transportistas.nombre']::text[] and v_pt = 2,
+    format('tablas sin bloqueo=%s | con bloqueo entero=%s | exentas que existen=%s | exentas con trigger=%s | triggers trg_05=%s | parciales=%s | triggers en transportistas y miembros=%s', v_sin, v_con, v_exentas, v_exentas_con_trigger, v_nombres, v_parc, v_pt));
 exception when others then
   perform public._test_chk(c_caso, false, sqlerrm);
 end
@@ -12766,9 +12790,15 @@ $$;
 
 do $$
 declare
-  c_caso constant text := '28.39 El inventario detecta los olvidos: una tabla nueva de negocio en public SIN el trigger aparece en la lista de tablas sin bloqueo; con el trigger, desaparece; y un trigger apagado o de fila cuenta como ausente';
-  v_a text[]; v_b text[]; v_c text[]; v_d text[];
+  c_caso constant text := '28.39 El inventario detecta los olvidos: una tabla nueva de negocio en public SIN el trigger aparece en la lista de tablas sin bloqueo; con el trigger, desaparece; y un trigger apagado o de fila cuenta como ausente; a una de las 7 le falta el trigger (aparece en la lista), y a transportistas o miembros les falta, se les amplía a toda la tabla, se les cambia la columna, se les pone AFTER, de fila o apagado (la lista de parciales deja de ser la esperada), o se les suma otra columna';
+  v_a text[]; v_b text[]; v_c text[]; v_d text[]; v_e text[]; v_mal text := ''; v_x text[];
+  c_ok constant text[] := array['miembros.camion_activo_id', 'transportistas.nombre']::text[];
+  v_def_c text; v_def_m text; v_def_t text;
 begin
+  -- Las definiciones reales (las de la migración) se guardan para devolverlas tal cual al final.
+  select pg_get_triggerdef(oid) into v_def_c from pg_trigger where tgrelid = 'public.camiones'::regclass and tgname = 'trg_05_bloquear_solo_lectura';
+  select pg_get_triggerdef(oid) into v_def_m from pg_trigger where tgrelid = 'public.miembros'::regclass and tgname = 'trg_05_bloquear_solo_lectura';
+  select pg_get_triggerdef(oid) into v_def_t from pg_trigger where tgrelid = 'public.transportistas'::regclass and tgname = 'trg_05_bloquear_solo_lectura';
   create table public._test_s28_nueva (id int, transportista_id uuid);
   v_a := public._test_s28_sin_bloqueo();
   create trigger trg_05_bloquear_solo_lectura before insert or update or delete on public._test_s28_nueva
@@ -12781,10 +12811,56 @@ begin
     for each row execute function public.fn_bloquear_solo_lectura();
   v_d := public._test_s28_sin_bloqueo();
   drop table public._test_s28_nueva;
+  -- Una de las 7 sin el trigger.
+  drop trigger trg_05_bloquear_solo_lectura on public.camiones;
+  v_e := public._test_s28_sin_bloqueo();
+  execute v_def_c;
+  -- transportistas y miembros: cada variante mala debe sacar la lista de parciales de lo esperado.
+  drop trigger trg_05_bloquear_solo_lectura on public.miembros;
+  v_x := public._test_s28_parciales();
+  if v_x is not distinct from c_ok then v_mal := v_mal || '[miembros sin trigger] '; end if;
+  create trigger trg_05_bloquear_solo_lectura before update on public.miembros
+    for each statement execute function public.fn_bloquear_solo_lectura();
+  v_x := public._test_s28_parciales();
+  if v_x is not distinct from c_ok then v_mal := v_mal || '[miembros sin OF] '; end if;
+  drop trigger trg_05_bloquear_solo_lectura on public.miembros;
+  create trigger trg_05_bloquear_solo_lectura after update of camion_activo_id on public.miembros
+    for each statement execute function public.fn_bloquear_solo_lectura();
+  v_x := public._test_s28_parciales();
+  if v_x is not distinct from c_ok then v_mal := v_mal || '[miembros AFTER] '; end if;
+  drop trigger trg_05_bloquear_solo_lectura on public.miembros;
+  create trigger trg_05_bloquear_solo_lectura before update of camion_activo_id on public.miembros
+    for each row execute function public.fn_bloquear_solo_lectura();
+  v_x := public._test_s28_parciales();
+  if v_x is not distinct from c_ok then v_mal := v_mal || '[miembros de fila] '; end if;
+  drop trigger trg_05_bloquear_solo_lectura on public.miembros;
+  create trigger trg_05_bloquear_solo_lectura before update of camion_activo_id, tema on public.miembros
+    for each statement execute function public.fn_bloquear_solo_lectura();
+  v_x := public._test_s28_parciales();
+  if v_x is not distinct from c_ok then v_mal := v_mal || '[miembros con otra columna] '; end if;
+  drop trigger trg_05_bloquear_solo_lectura on public.miembros;
+  create trigger trg_05_bloquear_solo_lectura before update of camion_activo_id on public.miembros
+    for each statement execute function public.fn_bloquear_solo_lectura();
+  alter table public.miembros disable trigger trg_05_bloquear_solo_lectura;
+  v_x := public._test_s28_parciales();
+  if v_x is not distinct from c_ok then v_mal := v_mal || '[miembros apagado] '; end if;
+  alter table public.miembros enable trigger trg_05_bloquear_solo_lectura;
+  drop trigger trg_05_bloquear_solo_lectura on public.transportistas;
+  v_x := public._test_s28_parciales();
+  if v_x is not distinct from c_ok then v_mal := v_mal || '[transportistas sin trigger] '; end if;
+  create trigger trg_05_bloquear_solo_lectura before insert or update or delete on public.transportistas
+    for each statement execute function public.fn_bloquear_solo_lectura();
+  v_x := public._test_s28_parciales();
+  if v_x is not distinct from c_ok then v_mal := v_mal || '[transportistas entera] '; end if;
+  drop trigger trg_05_bloquear_solo_lectura on public.transportistas;
+  drop trigger if exists trg_05_bloquear_solo_lectura on public.miembros;
+  execute v_def_t;
+  execute v_def_m;
   perform public._test_chk(c_caso,
     v_a = array['_test_s28_nueva']::text[] and v_b is null and v_c = array['_test_s28_nueva']::text[] and v_d = array['_test_s28_nueva']::text[]
-      and public._test_s28_sin_bloqueo() is null,
-    format('sin trigger=%s | con trigger=%s | trigger apagado=%s | trigger de fila=%s', v_a, v_b, v_c, v_d));
+      and public._test_s28_sin_bloqueo() is null and v_e = array['camiones']::text[]
+      and v_mal = '' and public._test_s28_parciales() = c_ok,
+    format('sin trigger=%s | con trigger=%s | trigger apagado=%s | trigger de fila=%s | camiones sin trigger=%s | parciales que no se detectaron: %s', v_a, v_b, v_c, v_d, v_e, v_mal));
 exception when others then
   perform public._test_chk(c_caso, false, sqlerrm);
 end
@@ -13224,6 +13300,7 @@ drop function public._test_s28_stmts();
 drop function public._test_s28_huella(uuid);
 drop function public._test_s28_ciclo();
 drop function public._test_s28_sin_bloqueo();
+drop function public._test_s28_parciales();
 
 do $$
 begin
@@ -13235,6 +13312,1518 @@ $$;
 
 reset role;
 select set_config('request.jwt.claims', '', true);
+
+-- ---------------------------------------------------------------------
+-- 29) Borrar mi cuenta y una sola prueba gratis por correo (migración 021)
+-- ---------------------------------------------------------------------
+-- Requiere 021_borrar_cuenta.sql aplicada. Prueba: el esquema privado elan_privado
+-- (la clave y las huellas no se ven ni se tocan desde la API); la normalización del
+-- correo y la huella (HMAC-SHA256); el relleno de huellas; el alta con prueba normal, con
+-- otro correo, con el mismo correo (con mayúsculas, +algo, puntos y googlemail de
+-- gmail) y sin usuario o sin correo; la falla abierta; sin_prueba (inmutable y en
+-- mi_suscripcion); borrar_mi_cuenta (con y sin cuenta, en solo lectura, palabra mal,
+-- sin sesión, sin contraseña reciente o vencida, con otro miembro, que no toque lo
+-- ajeno, atomicidad, cambio de correo, repetido) y el reintento de registro tras
+-- borrar (sin prueba, con alta completa, y al pagar queda al día). Casos 29.0 a 29.30.
+-- Datos propios: usuarios 29000000-0000-4000-8000-0000000000NN y cuentas «S29 ...».
+-- Los helpers _test_s29_* se caen al final (caso 29.30).
+-- Lo que NO se puede probar en un script de una sola transacción: la espera entre un
+-- alta y un borrado simultáneos del mismo usuario (advisory lock) ni que Supabase Auth
+-- ponga el claim amr (se prueba con claims fabricados).
+-- ---------------------------------------------------------------------
+
+reset role;
+select set_config('request.jwt.claims', '', true);
+
+create function public._test_s29_intentar(p_sql text)
+returns text language plpgsql as $$
+declare v_state text; v_msg text; v_det text; v_hint text;
+begin
+  execute p_sql;
+  return 'OK';
+exception when others then
+  get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text,
+                          v_det = pg_exception_detail, v_hint = pg_exception_hint;
+  return v_state || '|' || v_msg || '|' || coalesce(v_det, '') || '|' || coalesce(v_hint, '');
+end;
+$$;
+
+-- Corre una sentencia con el rol pedido (authenticated o anon) y vuelve a postgres.
+create function public._test_s29_rol(p_rol text, p_sql text)
+returns text language plpgsql as $$
+declare v_state text; v_msg text; v_det text; v_hint text;
+begin
+  execute format('set local role %I', p_rol);
+  execute p_sql;
+  reset role;
+  return 'OK';
+exception when others then
+  get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text,
+                          v_det = pg_exception_detail, v_hint = pg_exception_hint;
+  reset role;
+  return v_state || '|' || v_msg || '|' || coalesce(v_det, '') || '|' || coalesce(v_hint, '');
+end;
+$$;
+
+create function public._test_s29_jwt(p_uid text, p_amr jsonb default null)
+returns void language sql as $$
+  select set_config('request.jwt.claims',
+    (jsonb_build_object('sub', p_uid, 'role', 'authenticated')
+      || case when p_amr is null then '{}'::jsonb else jsonb_build_object('amr', p_amr) end)::text, true)
+$$;
+
+-- amr con una contraseña escrita hace p_seg segundos.
+create function public._test_s29_pw(p_seg integer)
+returns jsonb language sql stable as $$
+  select jsonb_build_array(jsonb_build_object('method', 'password',
+    'timestamp', floor(extract(epoch from now()))::bigint - p_seg))
+$$;
+
+-- Corre una sentencia como un usuario (authenticated, con su token) y deja la sesión limpia.
+create function public._test_s29_como(p_uid text, p_sql text, p_amr jsonb default null)
+returns text language plpgsql as $$
+declare v_r text;
+begin
+  perform public._test_s29_jwt(p_uid, p_amr);
+  v_r := public._test_s29_rol('authenticated', p_sql);
+  perform set_config('request.jwt.claims', '', true);
+  return v_r;
+end;
+$$;
+
+create function public._test_s29_n_como(p_uid text, p_sql text)
+returns bigint language plpgsql as $$
+declare v bigint;
+begin
+  perform public._test_s29_jwt(p_uid);
+  set local role authenticated;
+  execute p_sql into v;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  return v;
+exception when others then
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  return -1;
+end;
+$$;
+
+create function public._test_s29_usuario(p_n integer, p_email text)
+returns text language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_uid uuid := ('29000000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid;
+begin
+  insert into auth.users (instance_id, id, aud, role, email)
+  values ('00000000-0000-0000-0000-000000000000', v_uid, 'authenticated', 'authenticated', p_email);
+  return v_uid::text;
+end;
+$$;
+
+create function public._test_s29_tid(p_uid text)
+returns uuid language sql security definer set search_path = public, pg_temp as $$
+  select transportista_id from public.miembros where user_id = p_uid::uuid
+$$;
+
+create function public._test_s29_alta(p_uid text, p_nombre text)
+returns text language sql as $$
+  select public._test_s29_como(p_uid, format('select public.create_transportista(%L)', p_nombre))
+$$;
+
+create function public._test_s29_borrar(p_uid text, p_palabra text, p_amr jsonb)
+returns text language sql as $$
+  select public._test_s29_como(p_uid, format('select public.borrar_mi_cuenta(%L)', p_palabra), p_amr)
+$$;
+
+-- Datos de negocio en las 7 tablas (más un gasto con camión y categoría propia, y un reporte).
+create function public._test_s29_datos(p_tid uuid, p_uid text)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_old text := current_setting('request.jwt.claims', true);
+  v_cat uuid; v_cam uuid; v_cli uuid; v_via uuid;
+begin
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.categorias_gasto (transportista_id, nombre) values (p_tid, 'S29 cat') returning id into v_cat;
+  insert into public.camiones (transportista_id, patente) values (p_tid, 'S29AAA') returning id into v_cam;
+  insert into public.clientes (transportista_id, nombre) values (p_tid, 'S29 cli') returning id into v_cli;
+  insert into public.viajes (transportista_id, origen, destino, camion_id) values (p_tid, 'S29 o', 'S29 d', v_cam) returning id into v_via;
+  insert into public.entregas (transportista_id, viaje_id, cliente_id) values (p_tid, v_via, v_cli);
+  insert into public.devoluciones (transportista_id, viaje_id, cliente_id, motivo) values (p_tid, v_via, v_cli, 'otro');
+  insert into public.gastos (transportista_id, categoria_id, monto, viaje_id, camion_id) values (p_tid, v_cat, 10, v_via, v_cam);
+  insert into public.reportes (transportista_id, user_id, mensaje, client_ref) values (p_tid, p_uid::uuid, 'S29 reporte', gen_random_uuid());
+  perform set_config('request.jwt.claims', coalesce(v_old, ''), true);
+end;
+$$;
+
+-- Filas de una cuenta: viajes,entregas,gastos,clientes,devoluciones,camiones,categorias propias,suscripcion,miembros.
+create function public._test_s29_filas(p_tid uuid)
+returns text language sql security definer set search_path = public, pg_temp as $$
+  select concat_ws(',',
+    (select count(*) from public.viajes where transportista_id = p_tid),
+    (select count(*) from public.entregas where transportista_id = p_tid),
+    (select count(*) from public.gastos where transportista_id = p_tid),
+    (select count(*) from public.clientes where transportista_id = p_tid),
+    (select count(*) from public.devoluciones where transportista_id = p_tid),
+    (select count(*) from public.camiones where transportista_id = p_tid),
+    (select count(*) from public.categorias_gasto where transportista_id = p_tid),
+    (select count(*) from public.suscripciones where transportista_id = p_tid),
+    (select count(*) from public.miembros where transportista_id = p_tid),
+    (select count(*) from public.transportistas where id = p_tid))
+$$;
+
+create function public._test_s29_huella_cuenta(p_tid uuid)
+returns text language sql security definer set search_path = public, pg_temp as $$
+  select md5(coalesce(string_agg(x, '|' order by x), '')) from (
+    select 'v' || to_jsonb(v)::text as x from public.viajes v where v.transportista_id = p_tid
+    union all select 'e' || to_jsonb(e)::text from public.entregas e where e.transportista_id = p_tid
+    union all select 'g' || to_jsonb(g)::text from public.gastos g where g.transportista_id = p_tid
+    union all select 'c' || to_jsonb(c)::text from public.clientes c where c.transportista_id = p_tid
+    union all select 'd' || to_jsonb(d)::text from public.devoluciones d where d.transportista_id = p_tid
+    union all select 'k' || to_jsonb(k)::text from public.camiones k where k.transportista_id = p_tid
+    union all select 'u' || to_jsonb(u)::text from public.categorias_gasto u where u.transportista_id = p_tid
+    union all select 's' || to_jsonb(s)::text from public.suscripciones s where s.transportista_id = p_tid
+    union all select 'm' || to_jsonb(m)::text from public.miembros m where m.transportista_id = p_tid
+    union all select 't' || to_jsonb(t)::text from public.transportistas t where t.id = p_tid
+  ) s
+$$;
+
+create function public._test_s29_mi(p_uid text)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare v jsonb;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', 'authenticated')::text, true);
+  select to_jsonb(m) into v from public.mi_suscripcion() m;
+  perform set_config('request.jwt.claims', '', true);
+  return v;
+end;
+$$;
+
+create function public._test_s29_n_huellas()
+returns bigint language sql security definer set search_path = public, pg_temp as $$
+  select count(*) from elan_privado.huellas_prueba
+$$;
+
+create function public._test_s29_existe(p_email text)
+returns boolean language sql security definer set search_path = public, pg_temp as $$
+  select exists (select 1 from elan_privado.huellas_prueba where huella = elan_privado.huella_correo(p_email))
+$$;
+
+create function public._test_s29_h(p_email text)
+returns bytea language sql security definer set search_path = public, pg_temp as $$
+  select elan_privado.huella_correo(p_email)
+$$;
+
+create function public._test_s29_norm(p_email text)
+returns text language sql security definer set search_path = public, pg_temp as $$
+  select elan_privado.normalizar_correo(p_email)
+$$;
+
+create function public._test_s29_clave()
+returns bytea language sql security definer set search_path = public, pg_temp as $$
+  select clave from elan_privado.clave_huella
+$$;
+
+create function public._test_s29_reauth(p_claims text, p_seg integer)
+returns boolean language plpgsql security definer set search_path = public, pg_temp as $$
+declare v boolean;
+begin
+  perform set_config('request.jwt.claims', p_claims, true);
+  v := elan_privado.reautenticado(p_seg);
+  perform set_config('request.jwt.claims', '', true);
+  return v;
+end;
+$$;
+
+-- Deja a la cuenta en solo lectura (apaga un instante el trigger que protege fin_prueba).
+create function public._test_s29_solo_lectura(p_tid uuid)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  alter table public.suscripciones disable trigger trg_10_proteger_fin_prueba;
+  update public.suscripciones set fin_prueba = now() - interval '30 days', pagado_hasta = null, estado = 'prueba'
+   where transportista_id = p_tid;
+  alter table public.suscripciones enable trigger trg_10_proteger_fin_prueba;
+end;
+$$;
+
+-- La dueña suma un mes a una cuenta (como authenticated, con su token).
+create function public._test_s29_sumar(p_tid uuid)
+returns text language sql as $$
+  select public._test_s29_como(public._test_get('uid_s29_duena'),
+    format('select * from public.admin_sumar_mes(%L, %L)', p_tid, gen_random_uuid()))
+$$;
+
+select public._test_set('uid_s29_duena', '29000000-0000-4000-8000-0000000000f1');
+insert into auth.users (instance_id, id, aud, role, email, raw_app_meta_data)
+values ('00000000-0000-0000-0000-000000000000', (public._test_get('uid_s29_duena'))::uuid, 'authenticated', 'authenticated',
+        'duena-s29@test.elan', '{"elan_admin": true}'::jsonb);
+
+select public._test_set('s29_huellas_inicio', public._test_s29_n_huellas()::text);
+select public._test_set('s29_users_inicio', (select count(*) from auth.users)::text);
+select public._test_set('s29_hab', public._test_s29_huella_cuenta((public._test_get('tenant_a_id'))::uuid));
+select public._test_set('s29_hbb', public._test_s29_huella_cuenta((public._test_get('tenant_b_id'))::uuid));
+
+do $$
+begin
+  perform public._test_chk('29.0 setup: la dueña de prueba existe y la base arranca con huellas (las cuentas A y B del setup las registraron al darse de alta)',
+    (select count(*) from auth.users where id = (public._test_get('uid_s29_duena'))::uuid) = 1
+      and public._test_get('s29_huellas_inicio')::bigint >= 2
+      and public._test_s29_existe('admin-a@test.elan') and public._test_s29_existe('admin-b@test.elan')
+      and not public._test_s29_existe('chofer-a@test.elan'));
+end
+$$;
+
+-- 29.1 El esquema privado: sin acceso para la API
+do $$
+declare
+  c_caso constant text := '29.1 El esquema elan_privado (clave y huellas) no se ve desde la API: anon y authenticated sin USAGE ni permisos en las dos tablas ni en sus funciones; RLS activo y cero policies; leerlas o llamarlas con el token de un usuario da 42501; columnas solo (huella, created_at) sin correo; una sola fila de clave de 32 bytes';
+  v_priv boolean; v_pol int; v_rls int; v_fn_mal text := ''; r record;
+  v_a text; v_b text; v_c text; v_d text; v_e text; v_cols text[]; v_clave int; v_largo int;
+begin
+  v_priv := has_schema_privilege('anon', 'elan_privado', 'usage,create') or has_schema_privilege('authenticated', 'elan_privado', 'usage,create')
+         or has_schema_privilege('public', 'elan_privado', 'usage,create')
+         or has_table_privilege('anon', 'elan_privado.clave_huella', 'select,insert,update,delete,truncate,references,trigger')
+         or has_table_privilege('authenticated', 'elan_privado.clave_huella', 'select,insert,update,delete,truncate,references,trigger')
+         or has_table_privilege('anon', 'elan_privado.huellas_prueba', 'select,insert,update,delete,truncate,references,trigger')
+         or has_table_privilege('authenticated', 'elan_privado.huellas_prueba', 'select,insert,update,delete,truncate,references,trigger')
+         or has_any_column_privilege('authenticated', 'elan_privado.clave_huella', 'select,insert,update,references')
+         or has_any_column_privilege('anon', 'elan_privado.huellas_prueba', 'select,insert,update,references');
+  select count(*) into v_pol from pg_policies where schemaname = 'elan_privado';
+  select count(*) into v_rls from pg_class where relnamespace = 'elan_privado'::regnamespace and relkind = 'r' and relrowsecurity;
+  for r in select p.oid, p.proname from pg_proc p where p.pronamespace = 'elan_privado'::regnamespace loop
+    if has_function_privilege('anon', r.oid, 'execute') or has_function_privilege('authenticated', r.oid, 'execute')
+       or has_function_privilege('public', r.oid, 'execute') then
+      v_fn_mal := v_fn_mal || r.proname || ' ';
+    end if;
+  end loop;
+  v_a := public._test_s29_como(public._test_get('uid_a_admin'), 'select count(*) from elan_privado.clave_huella');
+  v_b := public._test_s29_como(public._test_get('uid_a_admin'), 'select count(*) from elan_privado.huellas_prueba');
+  v_c := public._test_s29_como(public._test_get('uid_a_admin'), $q$select elan_privado.huella_correo('a@b.com')$q$);
+  v_d := public._test_s29_rol('anon', 'select count(*) from elan_privado.huellas_prueba');
+  v_e := public._test_s29_rol('anon', $q$select elan_privado.normalizar_correo('a@b.com')$q$);
+  select array_agg(column_name || ':' || data_type order by ordinal_position) into v_cols
+    from information_schema.columns where table_schema = 'elan_privado' and table_name = 'huellas_prueba';
+  select count(*), max(length(clave)) into v_clave, v_largo from elan_privado.clave_huella;
+  perform public._test_chk(c_caso,
+    v_priv is false and v_pol = 0 and v_rls = 2 and v_fn_mal = ''
+      and v_a like '42501|%' and v_b like '42501|%' and v_c like '42501|%' and v_d like '42501|%' and v_e like '42501|%'
+      and v_cols = array['huella:bytea', 'created_at:timestamp with time zone']
+      and v_clave = 1 and v_largo = 32
+      and obj_description('elan_privado.clave_huella'::regclass, 'pg_class') is not null
+      and obj_description('elan_privado.huellas_prueba'::regclass, 'pg_class') is not null
+      and obj_description('elan_privado'::regnamespace, 'pg_namespace') is not null,
+    format('permisos=%s policies=%s RLS=%s funciones con acceso=[%s] | leer clave=%s | leer huellas=%s | huella_correo=%s | anon leer=%s | anon normalizar=%s | columnas=%s | claves=%s largo=%s',
+      v_priv, v_pol, v_rls, v_fn_mal, v_a, v_b, v_c, v_d, v_e, v_cols, v_clave, v_largo));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.2 Contrato de las funciones nuevas
+do $$
+declare
+  c_caso constant text := '29.2 Contrato de borrar_mi_cuenta(text): devuelve void, SECURITY DEFINER, search_path = public, comentario, EXECUTE solo para authenticated (ni anon ni public); las funciones de elan_privado son las 5 esperadas y las del esquema que mantienen datos tienen search_path fijo';
+  v_ok boolean; v_priv text; v_vacio int;
+begin
+  select exists (
+    select 1 from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and p.proname = 'borrar_mi_cuenta'
+       and pg_get_function_arguments(p.oid) = 'p_confirmacion text' and pg_get_function_result(p.oid) = 'void'
+       and p.prosecdef and p.provolatile = 'v' and coalesce(p.proconfig::text like '%search_path=public%', false)
+       and obj_description(p.oid, 'pg_proc') is not null
+       and has_function_privilege('authenticated', p.oid, 'execute')
+       and not has_function_privilege('anon', p.oid, 'execute')
+       and not has_function_privilege('public', p.oid, 'execute')) into v_ok;
+  select string_agg(p.proname, ',' order by p.proname) into v_priv from pg_proc p where p.pronamespace = 'elan_privado'::regnamespace;
+  select count(*) into v_vacio from pg_proc p
+   where p.pronamespace = 'elan_privado'::regnamespace and not coalesce('search_path=""' = any (p.proconfig), false);
+  perform public._test_chk(c_caso,
+    v_ok and v_priv = 'huella_correo,normalizar_correo,reautenticado,registrar_huella,rellenar_huellas' and v_vacio = 0,
+    format('borrar_mi_cuenta ok=%s | funciones de elan_privado=%s | sin search_path vacío=%s', v_ok, v_priv, v_vacio));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.3 HMAC: el vector de la RFC 4231 y que la huella sea el HMAC con la clave guardada
+do $$
+declare
+  c_caso constant text := '29.3 La huella es HMAC-SHA256 del correo normalizado con la clave guardada: el vector de la RFC 4231 (caso 2) da el valor esperado, huella_correo coincide con hmac(normalizado, clave) y no con otra clave, tiene 32 bytes, y sin correo o sin texto no hay huella';
+  v_rfc text; v_h bytea; v_esp bytea; v_otra bytea;
+begin
+  v_rfc := encode(extensions.hmac('what do ya want for nothing?'::bytea, 'Jefe'::bytea, 'sha256'), 'hex');
+  v_h := public._test_s29_h('Prueba29.HMAC@test.elan');
+  v_esp := extensions.hmac(convert_to('prueba29.hmac@test.elan', 'UTF8'), public._test_s29_clave(), 'sha256');
+  v_otra := extensions.hmac(convert_to('prueba29.hmac@test.elan', 'UTF8'), extensions.gen_random_bytes(32), 'sha256');
+  perform public._test_chk(c_caso,
+    v_rfc = '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843'
+      and v_h = v_esp and v_h is distinct from v_otra and length(v_h) = 32
+      and public._test_s29_h(null) is null and public._test_s29_h('') is null and public._test_s29_h('   ') is null,
+    format('RFC=%s | huella=%s esperada=%s', v_rfc, encode(v_h, 'hex'), encode(v_esp, 'hex')));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.4 Normalización del correo
+do $$
+declare
+  c_caso constant text := '29.4 Normalización del correo: minúsculas, sin espacios ni tabulaciones, sin el +algo de la parte local, en gmail.com y googlemail.com sin puntos y con el dominio unificado; fuera de gmail los puntos se respetan; una parte local que quedaría vacía se conserva; sin arroba queda tal cual; nulo da nulo';
+  v_mal text := ''; r record;
+begin
+  for r in
+    select * from (values
+      ('Juan@Gmail.com', 'juan@gmail.com'),
+      ('  juan@gmail.com  ', 'juan@gmail.com'),
+      (E'ju\tan@x.com', 'juan@x.com'),
+      ('juan+promo@gmail.com', 'juan@gmail.com'),
+      ('j.u.a.n@gmail.com', 'juan@gmail.com'),
+      ('J.Uan+x@GoogleMail.com', 'juan@gmail.com'),
+      ('juan@googlemail.com', 'juan@gmail.com'),
+      ('ana.perez+a@empresa.com', 'ana.perez@empresa.com'),
+      ('ana.perez@empresa.com', 'ana.perez@empresa.com'),
+      ('j.uan@gmail.com.ar', 'j.uan@gmail.com.ar'),
+      ('+x@empresa.com', '+x@empresa.com'),
+      ('a+b+c@empresa.com', 'a@empresa.com'),
+      ('x@gmail.com.', 'x@gmail.com'),
+      ('x@empresa.com..', 'x@empresa.com'),
+      ('x.y@googlemail.com.', 'xy@gmail.com'),
+      ('sinarroba', 'sinarroba'),
+      ('', '')
+    ) as t(entrada, esperado)
+  loop
+    if public._test_s29_norm(r.entrada) is distinct from r.esperado then
+      v_mal := v_mal || format('[%s => %s, esperado %s] ', r.entrada, public._test_s29_norm(r.entrada), r.esperado);
+    end if;
+  end loop;
+  perform public._test_chk(c_caso, v_mal = '' and public._test_s29_norm(null) is null, v_mal);
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.5 Equivalencias de huella
+do $$
+declare
+  c_caso constant text := '29.5 Las variantes del mismo correo dan la misma huella (mayúsculas, espacios, +algo, puntos y googlemail de gmail) y los correos distintos dan huellas distintas (otro nombre, otro dominio, puntos fuera de gmail)';
+  v_base bytea := public._test_s29_h('maria.lopez29@gmail.com');
+  v_igual boolean; v_dist boolean;
+begin
+  v_igual := v_base = public._test_s29_h('MariaLopez29@Gmail.com')
+         and v_base = public._test_s29_h(' maria.lopez29+x@gmail.com ')
+         and v_base = public._test_s29_h('m.a.r.i.a.l.o.p.e.z.2.9@googlemail.com');
+  v_dist := v_base <> public._test_s29_h('maria.lopez30@gmail.com')
+        and v_base <> public._test_s29_h('maria.lopez29@hotmail.com')
+        and public._test_s29_h('ana.29@empresa.com') <> public._test_s29_h('ana29@empresa.com')
+        and public._test_s29_h('ana29@empresa.com') = public._test_s29_h('ANA29+z@empresa.com');
+  perform public._test_chk(c_caso, v_igual and v_dist, format('iguales=%s distintos=%s', v_igual, v_dist));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.6 a 29.8: una cuenta se da de alta, se borra y el mismo correo vuelve a registrarse
+select public._test_set('s29_u1', public._test_s29_usuario(1, 'Prueba29.Uno+vieja@GMail.com'));
+select public._test_set('s29_n_antes_alta1', public._test_s29_n_huellas()::text);
+select public._test_set('s29_r_alta1', public._test_s29_alta(public._test_get('s29_u1'), 'S29 Uno'));
+select public._test_set('s29_t1', public._test_s29_tid(public._test_get('s29_u1'))::text);
+
+do $$
+declare
+  c_caso constant text := '29.6 Alta con un correo nuevo: prueba normal (situacion prueba, sin_prueba false, fin_prueba a 30 días, puede escribir) y la huella del correo (normalizado) queda registrada una sola vez';
+  v_mi jsonb := public._test_s29_mi(public._test_get('s29_u1'));
+  v_filas int;
+begin
+  select count(*) into v_filas from public.suscripciones where transportista_id = (public._test_get('s29_t1'))::uuid;
+  perform public._test_chk(c_caso,
+    public._test_get('s29_r_alta1') = 'OK' and public._test_get('s29_t1') is not null and v_filas = 1
+      and v_mi ->> 'situacion' = 'prueba' and (v_mi ->> 'sin_prueba')::boolean is false and (v_mi ->> 'puede_escribir')::boolean
+      and (v_mi ->> 'fin_prueba')::timestamptz > now() + interval '29 days' and (v_mi ->> 'fin_prueba')::timestamptz < now() + interval '31 days'
+      and public._test_s29_n_huellas() = (public._test_get('s29_n_antes_alta1'))::bigint + 1
+      and public._test_s29_existe('prueba29uno@gmail.com'),
+    format('alta=%s | mi_suscripcion=%s | huellas antes=%s ahora=%s', public._test_get('s29_r_alta1'), v_mi, public._test_get('s29_n_antes_alta1'), public._test_s29_n_huellas()));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- Datos de negocio de la cuenta 1, y un mes sumado por la dueña (queda en la bitácora)
+select public._test_s29_datos((public._test_get('s29_t1'))::uuid, public._test_get('s29_u1'));
+select public._test_set('s29_r_sumar1', public._test_s29_sumar((public._test_get('s29_t1'))::uuid));
+select public._test_set('s29_filas1_antes', public._test_s29_filas((public._test_get('s29_t1'))::uuid));
+select public._test_set('s29_n_users_antes_b1', (select count(*) from auth.users)::text);
+select public._test_set('s29_n_hist1_antes', (select count(*) from public.suscripciones_historial where transportista_id = (public._test_get('s29_t1'))::uuid)::text);
+select public._test_set('s29_n_huellas_antes_b1', public._test_s29_n_huellas()::text);
+
+-- 29.7 Borrar la cuenta con todo adentro
+select public._test_set('s29_r_borrar1', public._test_s29_borrar(public._test_get('s29_u1'), 'BORRAR', public._test_s29_pw(10)));
+
+do $$
+declare
+  c_caso constant text := '29.7 borrar_mi_cuenta con cuenta y datos: al instante borra el usuario, su miembro, la cuenta y todo lo de negocio (viajes, entregas, gastos, clientes, devoluciones, camiones, categorías propias, suscripción); conserva la bitácora de pagos y el reporte (sin cuenta ni usuario); no toca las cuentas A y B ni a otros usuarios; no deja huellas de más';
+  v_antes text := public._test_get('s29_filas1_antes');
+  v_despues text := public._test_s29_filas((public._test_get('s29_t1'))::uuid);
+  v_user int; v_hist int; v_rep int; v_rep_total int;
+begin
+  select count(*) into v_user from auth.users where id = (public._test_get('s29_u1'))::uuid;
+  select count(*) into v_hist from public.suscripciones_historial where transportista_id = (public._test_get('s29_t1'))::uuid;
+  select count(*) into v_rep from public.reportes where mensaje = 'S29 reporte' and transportista_id is null and user_id is null;
+  select count(*) into v_rep_total from public.reportes where mensaje = 'S29 reporte';
+  perform public._test_chk(c_caso,
+    public._test_get('s29_r_sumar1') = 'OK' and public._test_get('s29_r_borrar1') = 'OK'
+      and v_antes = '1,1,1,1,1,1,1,1,1,1' and v_despues = '0,0,0,0,0,0,0,0,0,0' and v_user = 0
+      and v_hist = 1 and (public._test_get('s29_n_hist1_antes'))::int = 1
+      and v_rep = 1 and v_rep_total = 1
+      and (select count(*) from auth.users) = (public._test_get('s29_n_users_antes_b1'))::bigint - 1
+      and public._test_s29_huella_cuenta((public._test_get('tenant_a_id'))::uuid) = public._test_get('s29_hab')
+      and public._test_s29_huella_cuenta((public._test_get('tenant_b_id'))::uuid) = public._test_get('s29_hbb')
+      and public._test_s29_n_huellas() = (public._test_get('s29_n_huellas_antes_b1'))::bigint,
+    format('borrar=%s | filas antes=%s después=%s | usuario=%s | bitácora=%s | reportes sin dueño=%s de %s | huellas antes=%s ahora=%s',
+      public._test_get('s29_r_borrar1'), v_antes, v_despues, v_user, v_hist, v_rep, v_rep_total, public._test_get('s29_n_huellas_antes_b1'), public._test_s29_n_huellas()));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.8 El mismo correo (en otra forma) vuelve a registrarse: sin prueba, alta completa
+select public._test_set('s29_u2', public._test_s29_usuario(2, 'prueba29.uno@googlemail.com'));
+select public._test_set('s29_n_antes_alta2', public._test_s29_n_huellas()::text);
+select public._test_set('s29_r_alta2', public._test_s29_alta(public._test_get('s29_u2'), 'S29 Dos'));
+select public._test_set('s29_t2', public._test_s29_tid(public._test_get('s29_u2'))::text);
+
+do $$
+declare
+  c_caso constant text := '29.8 Re-registro con el mismo correo (otra forma de escribirlo) tras borrar la cuenta: el alta se completa (cuenta, miembro admin, categorías globales visibles) pero sin prueba: situacion solo_lectura desde el primer momento, sin_prueba true, sin días de gracia, no puede escribir (PT402) y sí leer; la huella no se duplica';
+  v_mi jsonb := public._test_s29_mi(public._test_get('s29_u2'));
+  v_nombre text; v_rol text; v_globales bigint; v_leer bigint; v_ins text; v_sub text;
+begin
+  select t.nombre into v_nombre from public.transportistas t where t.id = (public._test_get('s29_t2'))::uuid;
+  select m.rol::text into v_rol from public.miembros m where m.user_id = (public._test_get('s29_u2'))::uuid;
+  v_globales := public._test_s29_n_como(public._test_get('s29_u2'), 'select count(*) from public.categorias_gasto where transportista_id is null');
+  v_leer := public._test_s29_n_como(public._test_get('s29_u2'), 'select count(*) from public.viajes');
+  v_ins := public._test_s29_como(public._test_get('s29_u2'),
+    format('insert into public.gastos (categoria_id, monto) values (%L, 5)', public._test_get('categoria_global_peajes_id')));
+  v_sub := public._test_s29_como(public._test_get('s29_u2'), $q$insert into public.camiones (patente) values ('S29ZZZ')$q$);
+  perform public._test_chk(c_caso,
+    public._test_get('s29_r_alta2') = 'OK' and v_nombre = 'S29 Dos' and v_rol = 'admin' and v_globales = (select count(*) from public.categorias_gasto where transportista_id is null) and v_globales >= 4 and v_leer = 0
+      and v_mi ->> 'situacion' = 'solo_lectura' and (v_mi ->> 'sin_prueba')::boolean and (v_mi ->> 'puede_escribir')::boolean is false
+      and (v_mi ->> 'dias_gracia_restantes')::int = 0 and (v_mi ->> 'dias_restantes')::int = 0
+      and (v_mi ->> 'fin_prueba')::timestamptz < now() and v_mi ->> 'estado' = 'prueba' and v_mi ->> 'pagado_hasta' is null
+      and v_ins like 'PT402|suscripcion_vencida|%' and v_sub like 'PT402|suscripcion_vencida|%'
+      and public._test_s29_n_huellas() = (public._test_get('s29_n_antes_alta2'))::bigint,
+    format('alta=%s nombre=%s rol=%s globales=%s | mi_suscripcion=%s | gasto=%s | camión=%s | huellas antes=%s ahora=%s',
+      public._test_get('s29_r_alta2'), v_nombre, v_rol, v_globales, v_mi, v_ins, v_sub, public._test_get('s29_n_antes_alta2'), public._test_s29_n_huellas()));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.9 Pagar un mes en una cuenta sin prueba
+select public._test_set('s29_r_sumar2', public._test_s29_sumar((public._test_get('s29_t2'))::uuid));
+
+do $$
+declare
+  c_caso constant text := '29.9 Una cuenta sin prueba que paga un mes queda al día desde hoy (pagado_hasta entre 27 y 32 días, no desde su fin_prueba del pasado), sin_prueba sigue en true y ya puede cargar datos';
+  v_mi jsonb := public._test_s29_mi(public._test_get('s29_u2'));
+  v_ins text;
+begin
+  v_ins := public._test_s29_como(public._test_get('s29_u2'),
+    format('insert into public.gastos (categoria_id, monto) values (%L, 5)', public._test_get('categoria_global_peajes_id')));
+  perform public._test_chk(c_caso,
+    public._test_get('s29_r_sumar2') = 'OK' and v_mi ->> 'situacion' = 'al_dia' and (v_mi ->> 'puede_escribir')::boolean
+      and (v_mi ->> 'sin_prueba')::boolean and (v_mi ->> 'pagado_hasta')::timestamptz > now() + interval '27 days'
+      and (v_mi ->> 'pagado_hasta')::timestamptz < now() + interval '32 days' and v_ins = 'OK',
+    format('suma=%s | mi_suscripcion=%s | gasto=%s', public._test_get('s29_r_sumar2'), v_mi, v_ins));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.10 Otro correo, misma persona no: otro correo recibe su prueba normal
+select public._test_set('s29_u3', public._test_s29_usuario(3, 'prueba29.unos@gmail.com'));
+select public._test_set('s29_n_antes_alta3', public._test_s29_n_huellas()::text);
+select public._test_set('s29_r_alta3', public._test_s29_alta(public._test_get('s29_u3'), 'S29 Tres'));
+
+do $$
+declare
+  c_caso constant text := '29.10 Re-registro con OTRO correo (parecido pero distinto): prueba normal de 30 días, sin_prueba false, y su huella queda registrada';
+  v_mi jsonb := public._test_s29_mi(public._test_get('s29_u3'));
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s29_r_alta3') = 'OK' and v_mi ->> 'situacion' = 'prueba' and (v_mi ->> 'sin_prueba')::boolean is false
+      and (v_mi ->> 'puede_escribir')::boolean and (v_mi ->> 'fin_prueba')::timestamptz > now() + interval '29 days'
+      and public._test_s29_n_huellas() = (public._test_get('s29_n_antes_alta3'))::bigint + 1,
+    format('alta=%s | mi_suscripcion=%s', public._test_get('s29_r_alta3'), v_mi));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.11 Variantes de gmail y +algo contra una cuenta que sigue viva
+select public._test_set('s29_u4', public._test_s29_usuario(4, 'Pepe.Gomez29@gmail.com'));
+select public._test_set('s29_r4', public._test_s29_alta(public._test_get('s29_u4'), 'S29 Cuatro'));
+select public._test_set('s29_u5', public._test_s29_usuario(5, 'pepegomez29+x@googlemail.com'));
+select public._test_set('s29_r5', public._test_s29_alta(public._test_get('s29_u5'), 'S29 Cinco'));
+select public._test_set('s29_u6', public._test_s29_usuario(6, 'PEPEGOMEZ29@GMAIL.COM'));
+select public._test_set('s29_r6', public._test_s29_alta(public._test_get('s29_u6'), 'S29 Seis'));
+select public._test_set('s29_u7', public._test_s29_usuario(7, 'ana.29@empresa-test.com'));
+select public._test_set('s29_r7', public._test_s29_alta(public._test_get('s29_u7'), 'S29 Siete'));
+select public._test_set('s29_u8', public._test_s29_usuario(8, 'ana.29+z@empresa-test.com'));
+select public._test_set('s29_r8', public._test_s29_alta(public._test_get('s29_u8'), 'S29 Ocho'));
+select public._test_set('s29_u9', public._test_s29_usuario(9, 'ana29@empresa-test.com'));
+select public._test_set('s29_r9', public._test_s29_alta(public._test_get('s29_u9'), 'S29 Nueve'));
+
+do $$
+declare
+  c_caso constant text := '29.11 La misma casilla escrita distinto no recibe otra prueba: gmail con puntos, mayúsculas, googlemail y +algo (sin prueba), y fuera de gmail el +algo cuenta como la misma (sin prueba) pero un punto de menos es otro correo (prueba normal)';
+  v4 jsonb := public._test_s29_mi(public._test_get('s29_u4'));
+  v5 jsonb := public._test_s29_mi(public._test_get('s29_u5'));
+  v6 jsonb := public._test_s29_mi(public._test_get('s29_u6'));
+  v7 jsonb := public._test_s29_mi(public._test_get('s29_u7'));
+  v8 jsonb := public._test_s29_mi(public._test_get('s29_u8'));
+  v9 jsonb := public._test_s29_mi(public._test_get('s29_u9'));
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s29_r4') = 'OK' and public._test_get('s29_r5') = 'OK' and public._test_get('s29_r6') = 'OK'
+      and public._test_get('s29_r7') = 'OK' and public._test_get('s29_r8') = 'OK' and public._test_get('s29_r9') = 'OK'
+      and (v4 ->> 'sin_prueba')::boolean is false and v4 ->> 'situacion' = 'prueba'
+      and (v5 ->> 'sin_prueba')::boolean and v5 ->> 'situacion' = 'solo_lectura'
+      and (v6 ->> 'sin_prueba')::boolean and v6 ->> 'situacion' = 'solo_lectura'
+      and (v7 ->> 'sin_prueba')::boolean is false and v7 ->> 'situacion' = 'prueba'
+      and (v8 ->> 'sin_prueba')::boolean and v8 ->> 'situacion' = 'solo_lectura'
+      and (v9 ->> 'sin_prueba')::boolean is false and v9 ->> 'situacion' = 'prueba',
+    format('4=%s/%s 5=%s/%s 6=%s/%s 7=%s/%s 8=%s/%s 9=%s/%s', v4 ->> 'sin_prueba', v4 ->> 'situacion', v5 ->> 'sin_prueba', v5 ->> 'situacion',
+      v6 ->> 'sin_prueba', v6 ->> 'situacion', v7 ->> 'sin_prueba', v7 ->> 'situacion', v8 ->> 'sin_prueba', v8 ->> 'situacion', v9 ->> 'sin_prueba', v9 ->> 'situacion'));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.12 Altas sin usuario o sin correo: prueba normal y sin huella
+select public._test_set('s29_n_antes_sin', public._test_s29_n_huellas()::text);
+with c as (insert into public.transportistas (nombre) values ('S29 sin usuario') returning id)
+select public._test_set('s29_t_sinuser', id::text) from c;
+select public._test_set('s29_u10', public._test_s29_usuario(10, null));
+select public._test_set('s29_r10', public._test_s29_alta(public._test_get('s29_u10'), 'S29 Sin correo'));
+
+do $$
+declare
+  c_caso constant text := '29.12 Un alta sin usuario (a mano desde el panel o el servidor) y un alta de un usuario sin correo reciben la prueba normal y no registran ninguna huella';
+  v_a jsonb; v_b jsonb := public._test_s29_mi(public._test_get('s29_u10'));
+  v_sp boolean; v_fin timestamptz;
+begin
+  select s.sin_prueba, s.fin_prueba into v_sp, v_fin from public.suscripciones s where s.transportista_id = (public._test_get('s29_t_sinuser'))::uuid;
+  perform public._test_chk(c_caso,
+    v_sp is false and v_fin > now() + interval '29 days' and public._test_get('s29_r10') = 'OK'
+      and v_b ->> 'situacion' = 'prueba' and (v_b ->> 'sin_prueba')::boolean is false
+      and public._test_s29_n_huellas() = (public._test_get('s29_n_antes_sin'))::bigint,
+    format('sin usuario: sin_prueba=%s fin=%s | sin correo: alta=%s mi=%s | huellas antes=%s ahora=%s', v_sp, v_fin, public._test_get('s29_r10'), v_b, public._test_get('s29_n_antes_sin'), public._test_s29_n_huellas()));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.13 Falla abierta: sin clave, el alta no se frena y recibe su prueba
+do $$
+declare
+  c_caso constant text := '29.13 Falla abierta: si falta la clave de huellas el alta igual se completa con su prueba normal (sin_prueba false), y no queda nada a medias';
+  v_uid text := public._test_s29_usuario(11, 'abierta29@test.elan');
+  v_r text; v_sp boolean; v_fin timestamptz; v_nhuellas bigint := public._test_s29_n_huellas();
+begin
+  begin
+    delete from elan_privado.clave_huella;
+    v_r := public._test_s29_alta(v_uid, 'S29 Abierta');
+    select s.sin_prueba, s.fin_prueba into v_sp, v_fin from public.suscripciones s where s.transportista_id = public._test_s29_tid(v_uid);
+    raise exception 'deshacer';
+  exception when others then
+    if sqlerrm <> 'deshacer' then raise; end if;
+  end;
+  perform public._test_chk(c_caso,
+    v_r = 'OK' and v_sp is false and v_fin > now() + interval '29 days'
+      and (select count(*) from elan_privado.clave_huella) = 1
+      and public._test_s29_tid(v_uid) is null and public._test_s29_n_huellas() = v_nhuellas,
+    format('alta=%s sin_prueba=%s fin=%s | claves=%s | cuenta tras deshacer=%s', v_r, v_sp, v_fin, (select count(*) from elan_privado.clave_huella), public._test_s29_tid(v_uid)));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.14 sin_prueba inmutable y sin escritura desde la API
+do $$
+declare
+  c_caso constant text := '29.14 sin_prueba no se cambia nunca (trigger: 42501, también a true -> false y false -> true) y un usuario no puede escribir la tabla de suscripciones (sin permiso)';
+  v_a text; v_b text; v_c text; v_ok int;
+begin
+  v_a := public._test_s29_intentar(format('update public.suscripciones set sin_prueba = false where transportista_id = %L', public._test_get('s29_t2')));
+  v_b := public._test_s29_intentar(format('update public.suscripciones set sin_prueba = true where transportista_id = %L', public._test_get('s29_t_sinuser')));
+  v_c := public._test_s29_como(public._test_get('s29_u2'), format('update public.suscripciones set sin_prueba = false where transportista_id = %L', public._test_get('s29_t2')));
+  select count(*) into v_ok from public.suscripciones
+   where (transportista_id = (public._test_get('s29_t2'))::uuid and sin_prueba)
+      or (transportista_id = (public._test_get('s29_t_sinuser'))::uuid and not sin_prueba);
+  perform public._test_chk(c_caso,
+    v_a like '42501|%sin_prueba%' and v_b like '42501|%sin_prueba%' and v_c like '42501|%' and v_ok = 2,
+    format('a=%s | b=%s | usuario=%s | intactas=%s', v_a, v_b, v_c, v_ok));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.15 y 29.16: borrar en solo lectura, y que el bloqueo siga firme
+select public._test_set('s29_u12', public._test_s29_usuario(12, 'lectura29@test.elan'));
+select public._test_set('s29_r12', public._test_s29_alta(public._test_get('s29_u12'), 'S29 Lectura'));
+select public._test_set('s29_t12', public._test_s29_tid(public._test_get('s29_u12'))::text);
+select public._test_s29_datos((public._test_get('s29_t12'))::uuid, public._test_get('s29_u12'));
+select public._test_s29_solo_lectura((public._test_get('s29_t12'))::uuid);
+select public._test_set('s29_u13', public._test_s29_usuario(13, 'lectura29b@test.elan'));
+select public._test_set('s29_r13', public._test_s29_alta(public._test_get('s29_u13'), 'S29 Lectura B'));
+select public._test_set('s29_t13', public._test_s29_tid(public._test_get('s29_u13'))::text);
+select public._test_s29_solo_lectura((public._test_get('s29_t13'))::uuid);
+select public._test_set('s29_pre_ins12', public._test_s29_como(public._test_get('s29_u12'), $q$insert into public.camiones (patente) values ('S29BBB')$q$));
+select public._test_set('s29_pre_del12', public._test_s29_como(public._test_get('s29_u12'), $q$delete from public.viajes$q$));
+select public._test_set('s29_filas12_antes', public._test_s29_filas((public._test_get('s29_t12'))::uuid));
+select public._test_set('s29_r_borrar12', public._test_s29_borrar(public._test_get('s29_u12'), 'BORRAR', public._test_s29_pw(30)));
+select public._test_set('s29_post_ins13', public._test_s29_como(public._test_get('s29_u13'), $q$insert into public.camiones (patente) values ('S29CCC')$q$));
+select public._test_set('s29_post_del13', public._test_s29_como(public._test_get('s29_u13'), $q$delete from public.gastos$q$));
+select public._test_set('s29_post_mal13', public._test_s29_borrar(public._test_get('s29_u13'), 'borrar', public._test_s29_pw(30)));
+select public._test_set('s29_post_del13b', public._test_s29_como(public._test_get('s29_u13'), $q$update public.clientes set nombre = nombre$q$));
+
+do $$
+declare
+  c_caso constant text := '29.15 Borrar en solo lectura: una cuenta vencida (la escritura estaba bloqueada con PT402, también el borrado de sus viajes) se borra igual, entera y al instante; el usuario también';
+  v_user int;
+begin
+  select count(*) into v_user from auth.users where id = (public._test_get('s29_u12'))::uuid;
+  perform public._test_chk(c_caso,
+    public._test_get('s29_pre_ins12') like 'PT402|suscripcion_vencida|%' and public._test_get('s29_pre_del12') like 'PT402|suscripcion_vencida|%'
+      and public._test_get('s29_filas12_antes') = '1,1,1,1,1,1,1,1,1,1'
+      and public._test_get('s29_r_borrar12') = 'OK' and v_user = 0
+      and public._test_s29_filas((public._test_get('s29_t12'))::uuid) = '0,0,0,0,0,0,0,0,0,0',
+    format('antes: alta=%s borrado=%s | filas antes=%s | borrar=%s | usuario=%s | filas después=%s',
+      public._test_get('s29_pre_ins12'), public._test_get('s29_pre_del12'), public._test_get('s29_filas12_antes'), public._test_get('s29_r_borrar12'), v_user,
+      public._test_s29_filas((public._test_get('s29_t12'))::uuid)));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+do $$
+declare
+  c_caso constant text := '29.16 El borrado no abre ningún agujero: después de borrar una cuenta en solo lectura, otra cuenta en solo lectura sigue bloqueada (insertar, borrar y cambiar dan PT402), un borrar_mi_cuenta fallido (palabra mal) no cambia nada, y el usuario de esa otra cuenta sigue en su lugar';
+  v_user int; v_filas text := public._test_s29_filas((public._test_get('s29_t13'))::uuid);
+begin
+  select count(*) into v_user from auth.users where id = (public._test_get('s29_u13'))::uuid;
+  perform public._test_chk(c_caso,
+    public._test_get('s29_post_ins13') like 'PT402|suscripcion_vencida|%' and public._test_get('s29_post_del13') like 'PT402|suscripcion_vencida|%'
+      and public._test_get('s29_post_del13b') like 'PT402|suscripcion_vencida|%' and public._test_get('s29_post_mal13') like '22023|%'
+      and v_user = 1 and v_filas = '0,0,0,0,0,0,0,1,1,1',
+    format('insert=%s delete=%s update=%s | borrar con palabra mal=%s | usuario=%s filas=%s',
+      public._test_get('s29_post_ins13'), public._test_get('s29_post_del13'), public._test_get('s29_post_del13b'), public._test_get('s29_post_mal13'), v_user, v_filas));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.17 Usuario sin cuenta (no terminó el alta)
+select public._test_set('s29_u14', public._test_s29_usuario(14, 'sincuenta29@test.elan'));
+select public._test_set('s29_n_users_antes_14', (select count(*) from auth.users)::text);
+select public._test_set('s29_n_transp_antes_14', (select count(*) from public.transportistas)::text);
+select public._test_set('s29_n_huellas_antes_14', public._test_s29_n_huellas()::text);
+select public._test_set('s29_r_borrar14', public._test_s29_borrar(public._test_get('s29_u14'), 'BORRAR', public._test_s29_pw(5)));
+select public._test_set('s29_u15', public._test_s29_usuario(15, 'SinCuenta29@test.elan'));
+select public._test_set('s29_r15', public._test_s29_alta(public._test_get('s29_u15'), 'S29 Quince'));
+
+do $$
+declare
+  c_caso constant text := '29.17 Un usuario sin cuenta (no terminó el alta) se borra solo a sí mismo: no toca ninguna cuenta, no registra huella, y si vuelve a registrarse con ese correo recibe su prueba normal (nunca la había usado)';
+  v_mi jsonb := public._test_s29_mi(public._test_get('s29_u15'));
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s29_r_borrar14') = 'OK'
+      and (select count(*) from auth.users where id = (public._test_get('s29_u14'))::uuid) = 0
+      and public._test_get('s29_n_users_antes_14')::bigint - 1 = (select count(*) from auth.users) - 1
+      and (select count(*) from public.transportistas) = (public._test_get('s29_n_transp_antes_14'))::bigint + 1
+      and public._test_get('s29_r15') = 'OK' and v_mi ->> 'situacion' = 'prueba' and (v_mi ->> 'sin_prueba')::boolean is false
+      and public._test_s29_n_huellas() = (public._test_get('s29_n_huellas_antes_14'))::bigint + 1,
+    format('borrar=%s | usuarios antes=%s ahora=%s (el nuevo suma 1) | cuentas antes=%s ahora=%s | alta nueva=%s mi=%s | huellas antes=%s ahora=%s',
+      public._test_get('s29_r_borrar14'), public._test_get('s29_n_users_antes_14'), (select count(*) from auth.users),
+      public._test_get('s29_n_transp_antes_14'), (select count(*) from public.transportistas), public._test_get('s29_r15'), v_mi,
+      public._test_get('s29_n_huellas_antes_14'), public._test_s29_n_huellas()));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.18 La palabra tiene que ser exactamente BORRAR
+select public._test_set('s29_u16', public._test_s29_usuario(16, 'palabra29@test.elan'));
+select public._test_set('s29_r16', public._test_s29_alta(public._test_get('s29_u16'), 'S29 Palabra'));
+select public._test_set('s29_t16', public._test_s29_tid(public._test_get('s29_u16'))::text);
+select public._test_s29_datos((public._test_get('s29_t16'))::uuid, public._test_get('s29_u16'));
+select public._test_set('s29_h16', public._test_s29_huella_cuenta((public._test_get('s29_t16'))::uuid));
+
+do $$
+declare
+  c_caso constant text := '29.18 Con la palabra mal (borrar, Borrar, con espacios, vacía, nula, otra) da 22023 con texto fijo y no se borra nada, aunque la contraseña sea reciente; y la palabra se revisa antes que la contraseña';
+  v_mal text := ''; v_p text; v_r text;
+begin
+  foreach v_p in array array['borrar', 'Borrar', 'BORRAR ', ' BORRAR', 'BORRAR!', 'ELIMINAR', ''] loop
+    v_r := public._test_s29_borrar(public._test_get('s29_u16'), v_p, public._test_s29_pw(10));
+    if v_r not like '22023|Para borrar la cuenta escribe BORRAR|%' then v_mal := v_mal || format('[%s => %s] ', v_p, v_r); end if;
+  end loop;
+  v_r := public._test_s29_borrar(public._test_get('s29_u16'), null, public._test_s29_pw(10));
+  if v_r not like '22023|%' then v_mal := v_mal || format('[null => %s] ', v_r); end if;
+  v_r := public._test_s29_borrar(public._test_get('s29_u16'), 'borrar', null);
+  if v_r not like '22023|%' then v_mal := v_mal || format('[sin contraseña y palabra mal => %s] ', v_r); end if;
+  perform public._test_chk(c_caso,
+    v_mal = '' and public._test_s29_huella_cuenta((public._test_get('s29_t16'))::uuid) = public._test_get('s29_h16')
+      and (select count(*) from auth.users where id = (public._test_get('s29_u16'))::uuid) = 1,
+    v_mal);
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.19 Sin sesión
+do $$
+declare
+  c_caso constant text := '29.19 Sin sesión: authenticated sin usuario en el token da 28000 (incluso con la palabra mal: es lo primero que se revisa) y anon no puede ni llamarla (42501, sin permiso de ejecución)';
+  v_a text; v_b text; v_c text; v_d text;
+begin
+  perform set_config('request.jwt.claims', '{"role":"authenticated"}', true);
+  v_a := public._test_s29_rol('authenticated', $q$select public.borrar_mi_cuenta('BORRAR')$q$);
+  v_b := public._test_s29_rol('authenticated', $q$select public.borrar_mi_cuenta('nada')$q$);
+  perform set_config('request.jwt.claims', '', true);
+  v_c := public._test_s29_rol('anon', $q$select public.borrar_mi_cuenta('BORRAR')$q$);
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  v_d := public._test_s29_rol('anon', $q$select public.borrar_mi_cuenta('BORRAR')$q$);
+  perform set_config('request.jwt.claims', '', true);
+  perform public._test_chk(c_caso,
+    v_a like '28000|Hay que iniciar sesión para borrar la cuenta|%' and v_b like '28000|%' and v_c like '42501|%' and v_d like '42501|%',
+    format('authenticated sin sub=%s | con palabra mal=%s | anon=%s | anon con token=%s', v_a, v_b, v_c, v_d));
+exception when others then
+  perform set_config('request.jwt.claims', '', true);
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.20 Reautenticación en la función interna (con tokens fabricados)
+do $$
+declare
+  c_caso constant text := '29.20 reautenticado(): solo vale una entrada amr con method password y timestamp dentro de la ventana; sin token, sin amr, vacío, otp o recovery, viejo (6 minutos), mezclado, no-arreglo, entradas rotas (timestamp texto, sin timestamp, gigante, no objeto, PASSWORD en mayúsculas) dan false sin lanzar error, y la ventana p_segundos se respeta';
+  v_ahora bigint := floor(extract(epoch from now()))::bigint;
+  v_mal text := ''; r record;
+begin
+  for r in
+    select * from (values
+      ('sin token', '', false),
+      ('sin amr', '{"sub":"x"}', false),
+      ('amr vacío', '{"amr":[]}', false),
+      ('contraseña de hace 10 s', format('{"amr":[{"method":"password","timestamp":%s}]}', v_ahora - 10), true),
+      ('contraseña de hace 4 min', format('{"amr":[{"method":"password","timestamp":%s}]}', v_ahora - 240), true),
+      ('contraseña de hace 6 min', format('{"amr":[{"method":"password","timestamp":%s}]}', v_ahora - 360), false),
+      ('otp reciente', format('{"amr":[{"method":"otp","timestamp":%s}]}', v_ahora - 10), false),
+      ('recovery reciente', format('{"amr":[{"method":"recovery","timestamp":%s}]}', v_ahora - 10), false),
+      ('contraseña vieja + otp reciente', format('{"amr":[{"method":"password","timestamp":%s},{"method":"otp","timestamp":%s}]}', v_ahora - 1000, v_ahora - 10), false),
+      ('otp viejo + contraseña reciente', format('{"amr":[{"method":"otp","timestamp":%s},{"method":"password","timestamp":%s}]}', v_ahora - 1000, v_ahora - 10), true),
+      ('amr es texto', '{"amr":"password"}', false),
+      ('amr es objeto', format('{"amr":{"method":"password","timestamp":%s}}', v_ahora - 10), false),
+      ('timestamp texto', '{"amr":[{"method":"password","timestamp":"abc"}]}', false),
+      ('sin timestamp', '{"amr":[{"method":"password"}]}', false),
+      ('timestamp gigante', '{"amr":[{"method":"password","timestamp":99999999999999999999}]}', false),
+      ('timestamp negativo', '{"amr":[{"method":"password","timestamp":-5}]}', false),
+      ('entradas que no son objetos', '{"amr":["password",5,null]}', false),
+      ('PASSWORD en mayúsculas', format('{"amr":[{"method":"PASSWORD","timestamp":%s}]}', v_ahora - 10), false),
+      ('otro claim con el nombre', format('{"amr_x":[{"method":"password","timestamp":%s}]}', v_ahora - 10), false)
+    ) as t(caso, claims, esperado)
+  loop
+    if public._test_s29_reauth(r.claims, 300) is distinct from r.esperado then
+      v_mal := v_mal || format('[%s => %s] ', r.caso, public._test_s29_reauth(r.claims, 300));
+    end if;
+  end loop;
+  if public._test_s29_reauth(format('{"amr":[{"method":"password","timestamp":%s}]}', v_ahora - 10), 5) is not false
+     or public._test_s29_reauth(format('{"amr":[{"method":"password","timestamp":%s}]}', v_ahora - 10), 30) is not true then
+    v_mal := v_mal || '[la ventana p_segundos no se respeta] ';
+  end if;
+  perform public._test_chk(c_caso, v_mal = '', v_mal);
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.21 Reautenticación en borrar_mi_cuenta
+do $$
+declare
+  c_caso constant text := '29.21 Sin contraseña reciente no se borra: sin amr, con otp, con una contraseña de hace 6 minutos o con el amr roto da PT403 con texto fijo y no se borra nada; con la palabra bien y la contraseña de hace 4 minutos sí';
+  v_mal text := ''; v_r text; v_amr jsonb;
+  v_ahora bigint := floor(extract(epoch from now()))::bigint;
+begin
+  foreach v_amr in array array[
+    null::jsonb,
+    '[]'::jsonb,
+    jsonb_build_array(jsonb_build_object('method', 'otp', 'timestamp', v_ahora - 5)),
+    public._test_s29_pw(360),
+    '"password"'::jsonb,
+    jsonb_build_array(jsonb_build_object('method', 'password', 'timestamp', 'ayer'))
+  ] loop
+    v_r := public._test_s29_borrar(public._test_get('s29_u16'), 'BORRAR', v_amr);
+    if v_r not like 'PT403|Por seguridad, vuelve a escribir tu contraseña para borrar la cuenta|%' then
+      v_mal := v_mal || format('[%s => %s] ', coalesce(v_amr::text, 'sin amr'), v_r);
+    end if;
+  end loop;
+  perform public._test_set('s29_pre16', public._test_s29_huella_cuenta((public._test_get('s29_t16'))::uuid));
+  if public._test_get('s29_pre16') <> public._test_get('s29_h16')
+     or (select count(*) from auth.users where id = (public._test_get('s29_u16'))::uuid) <> 1 then
+    v_mal := v_mal || '[se borró algo] ';
+  end if;
+  v_r := public._test_s29_borrar(public._test_get('s29_u16'), 'BORRAR', public._test_s29_pw(240));
+  perform public._test_chk(c_caso,
+    v_mal = '' and v_r = 'OK' and public._test_s29_filas((public._test_get('s29_t16'))::uuid) = '0,0,0,0,0,0,0,0,0,0'
+      and (select count(*) from auth.users where id = (public._test_get('s29_u16'))::uuid) = 0,
+    format('%s | con contraseña de hace 4 min=%s', v_mal, v_r));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.22 Una cuenta con otro miembro no se borra desde la app
+select public._test_set('s29_filas_a', public._test_s29_filas((public._test_get('tenant_a_id'))::uuid));
+select public._test_set('s29_r_a_admin', public._test_s29_borrar(public._test_get('uid_a_admin'), 'BORRAR', public._test_s29_pw(10)));
+select public._test_set('s29_r_a_chofer', public._test_s29_borrar(public._test_get('uid_a_chofer'), 'BORRAR', public._test_s29_pw(10)));
+
+do $$
+declare
+  c_caso constant text := '29.22 Si la cuenta tiene otro miembro (el admin o el chofer de A), borrar_mi_cuenta da PT409 con texto fijo, aunque la palabra y la contraseña estén bien, y no se borra nada: ni la cuenta A, ni sus datos, ni los dos usuarios';
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s29_r_a_admin') like 'PT409|Esta cuenta tiene otros usuarios y no se puede borrar desde la app|%'
+      and public._test_get('s29_r_a_chofer') like 'PT409|%'
+      and public._test_s29_filas((public._test_get('tenant_a_id'))::uuid) = public._test_get('s29_filas_a')
+      and public._test_s29_huella_cuenta((public._test_get('tenant_a_id'))::uuid) = public._test_get('s29_hab')
+      and (select count(*) from auth.users where id in ((public._test_get('uid_a_admin'))::uuid, (public._test_get('uid_a_chofer'))::uuid)) = 2,
+    format('admin=%s | chofer=%s | filas antes=%s ahora=%s', public._test_get('s29_r_a_admin'), public._test_get('s29_r_a_chofer'),
+      public._test_get('s29_filas_a'), public._test_s29_filas((public._test_get('tenant_a_id'))::uuid)));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.23 Un usuario no ve ni borra nada ajeno
+select public._test_set('s29_u17', public._test_s29_usuario(17, 'ajeno29a@test.elan'));
+select public._test_set('s29_r17', public._test_s29_alta(public._test_get('s29_u17'), 'S29 Diecisiete'));
+select public._test_set('s29_t17', public._test_s29_tid(public._test_get('s29_u17'))::text);
+select public._test_s29_datos((public._test_get('s29_t17'))::uuid, public._test_get('s29_u17'));
+select public._test_set('s29_u18', public._test_s29_usuario(18, 'ajeno29b@test.elan'));
+select public._test_set('s29_r18', public._test_s29_alta(public._test_get('s29_u18'), 'S29 Dieciocho'));
+select public._test_set('s29_t18', public._test_s29_tid(public._test_get('s29_u18'))::text);
+select public._test_s29_datos((public._test_get('s29_t18'))::uuid, public._test_get('s29_u18'));
+select public._test_set('s29_h18', public._test_s29_huella_cuenta((public._test_get('s29_t18'))::uuid));
+select public._test_set('s29_n_susc_17', public._test_s29_n_como(public._test_get('s29_u17'), 'select count(*) from public.suscripciones')::text);
+select public._test_set('s29_n_tr_17', public._test_s29_n_como(public._test_get('s29_u17'), 'select count(*) from public.transportistas')::text);
+select public._test_set('s29_n_rep_17', public._test_s29_n_como(public._test_get('s29_u17'), 'select count(*) from public.reportes')::text);
+select public._test_set('s29_r_borrar17', public._test_s29_borrar(public._test_get('s29_u17'), 'BORRAR', public._test_s29_pw(60)));
+
+do $$
+declare
+  c_caso constant text := '29.23 Aislamiento: un usuario solo ve su propia suscripción y su propia cuenta (y ningún reporte); cuando borra la suya, no se pierde nada de otra cuenta (18, A y B quedan idénticas) ni de la bitácora de pagos; la función no recibe a quién borrar';
+  v_hist_antes bigint; v_ok boolean;
+begin
+  v_ok := public._test_get('s29_n_susc_17') = '1' and public._test_get('s29_n_tr_17') = '1' and public._test_get('s29_n_rep_17') = '-1'
+      and public._test_get('s29_r_borrar17') = 'OK'
+      and public._test_s29_filas((public._test_get('s29_t17'))::uuid) = '0,0,0,0,0,0,0,0,0,0'
+      and public._test_s29_huella_cuenta((public._test_get('s29_t18'))::uuid) = public._test_get('s29_h18')
+      and public._test_s29_huella_cuenta((public._test_get('tenant_a_id'))::uuid) = public._test_get('s29_hab')
+      and public._test_s29_huella_cuenta((public._test_get('tenant_b_id'))::uuid) = public._test_get('s29_hbb')
+      and (select count(*) from auth.users where id = (public._test_get('s29_u18'))::uuid) = 1
+      and (select count(*) from public.suscripciones_historial where transportista_id = (public._test_get('s29_t1'))::uuid) = 1
+      and (select count(*) from public.reportes where mensaje = 'S29 reporte' and transportista_id = (public._test_get('s29_t18'))::uuid) = 1
+      and (select count(*) from pg_proc where proname = 'borrar_mi_cuenta' and pronamespace = 'public'::regnamespace and pronargs = 1) = 1;
+  perform public._test_chk(c_caso, v_ok,
+    format('veía suscripciones=%s cuentas=%s reportes=%s (-1 = sin permiso) | borrar=%s', public._test_get('s29_n_susc_17'), public._test_get('s29_n_tr_17'), public._test_get('s29_n_rep_17'), public._test_get('s29_r_borrar17')));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.24 Todo o nada: si falla el borrado del usuario, no se borra nada ni queda huella
+select public._test_set('s29_u19', public._test_s29_usuario(19, 'atomico29@test.elan'));
+select public._test_set('s29_r19', public._test_s29_alta(public._test_get('s29_u19'), 'S29 Atomico'));
+select public._test_set('s29_t19', public._test_s29_tid(public._test_get('s29_u19'))::text);
+select public._test_s29_datos((public._test_get('s29_t19'))::uuid, public._test_get('s29_u19'));
+update auth.users set email = 'cambiado29@test.elan' where id = (public._test_get('s29_u19'))::uuid;
+select public._test_set('s29_h19', public._test_s29_huella_cuenta((public._test_get('s29_t19'))::uuid));
+select public._test_set('s29_n_huellas_19', public._test_s29_n_huellas()::text);
+
+create function public._test_s29_trg_falla() returns trigger language plpgsql as $$
+begin
+  raise exception 'S29 detalle interno secreto';
+end;
+$$;
+create trigger trg_s29_falla before delete on auth.users for each row execute function public._test_s29_trg_falla();
+
+select public._test_set('s29_r_borrar19', public._test_s29_borrar(public._test_get('s29_u19'), 'BORRAR', public._test_s29_pw(10)));
+
+drop trigger trg_s29_falla on auth.users;
+drop function public._test_s29_trg_falla();
+
+do $$
+declare
+  c_caso constant text := '29.24 Atomicidad: si algo falla en el último paso (el borrado del usuario), la función da PT500 con texto fijo (sin filtrar el detalle interno), y no se borra nada: ni la cuenta, ni los datos, ni el miembro, ni el usuario, y la huella del correo nuevo no queda registrada';
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s29_r_borrar19') like 'PT500|No se pudo borrar la cuenta. No se borró nada: intenta de nuevo en unos minutos|%'
+      and public._test_get('s29_r_borrar19') not like '%secreto%'
+      and public._test_s29_huella_cuenta((public._test_get('s29_t19'))::uuid) = public._test_get('s29_h19')
+      and public._test_s29_filas((public._test_get('s29_t19'))::uuid) = '1,1,1,1,1,1,1,1,1,1'
+      and (select count(*) from auth.users where id = (public._test_get('s29_u19'))::uuid) = 1
+      and public._test_s29_n_huellas() = (public._test_get('s29_n_huellas_19'))::bigint
+      and not public._test_s29_existe('cambiado29@test.elan')
+      and not exists (select 1 from pg_trigger where tgname = 'trg_s29_falla'),
+    format('resultado=%s | huellas antes=%s ahora=%s', public._test_get('s29_r_borrar19'), public._test_get('s29_n_huellas_19'), public._test_s29_n_huellas()));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.25 Cambio de correo antes de borrar: los dos correos quedan sin prueba
+select public._test_set('s29_u20', public._test_s29_usuario(20, 'viejo29@test.elan'));
+select public._test_set('s29_r20', public._test_s29_alta(public._test_get('s29_u20'), 'S29 Veinte'));
+update auth.users set email = 'nuevo29@test.elan' where id = (public._test_get('s29_u20'))::uuid;
+select public._test_set('s29_r_borrar20', public._test_s29_borrar(public._test_get('s29_u20'), 'BORRAR', public._test_s29_pw(10)));
+select public._test_set('s29_u21', public._test_s29_usuario(21, 'Nuevo29@test.elan'));
+select public._test_set('s29_r21', public._test_s29_alta(public._test_get('s29_u21'), 'S29 Veintiuno'));
+select public._test_set('s29_u22', public._test_s29_usuario(22, 'viejo29@test.elan'));
+select public._test_set('s29_r22', public._test_s29_alta(public._test_get('s29_u22'), 'S29 Veintidos'));
+
+do $$
+declare
+  c_caso constant text := '29.25 Si el usuario cambió de correo desde el alta, al borrar queda registrado también el correo actual: volver con el correo original o con el nuevo da cuenta sin prueba';
+  v21 jsonb := public._test_s29_mi(public._test_get('s29_u21'));
+  v22 jsonb := public._test_s29_mi(public._test_get('s29_u22'));
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s29_r20') = 'OK' and public._test_get('s29_r_borrar20') = 'OK' and public._test_get('s29_r21') = 'OK' and public._test_get('s29_r22') = 'OK'
+      and public._test_s29_existe('viejo29@test.elan') and public._test_s29_existe('nuevo29@test.elan')
+      and (v21 ->> 'sin_prueba')::boolean and v21 ->> 'situacion' = 'solo_lectura'
+      and (v22 ->> 'sin_prueba')::boolean and v22 ->> 'situacion' = 'solo_lectura',
+    format('21=%s/%s 22=%s/%s', v21 ->> 'sin_prueba', v21 ->> 'situacion', v22 ->> 'sin_prueba', v22 ->> 'situacion'));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.26 Repetir la llamada
+select public._test_set('s29_r_borrar1_otra', public._test_s29_borrar(public._test_get('s29_u1'), 'BORRAR', public._test_s29_pw(10)));
+
+do $$
+declare
+  c_caso constant text := '29.26 Llamar de nuevo con un token de un usuario que ya se borró no da error ni toca nada (la segunda vez no hay nada que borrar), y la palabra y la contraseña se siguen exigiendo';
+  v_n bigint := (select count(*) from auth.users);
+  v_mal text;
+begin
+  v_mal := public._test_s29_borrar(public._test_get('s29_u1'), 'borrar', public._test_s29_pw(10));
+  perform public._test_chk(c_caso,
+    public._test_get('s29_r_borrar1_otra') = 'OK' and v_mal like '22023|%' and (select count(*) from auth.users) = v_n
+      and public._test_s29_filas((public._test_get('s29_t1'))::uuid) = '0,0,0,0,0,0,0,0,0,0',
+    format('repetido=%s | palabra mal=%s', public._test_get('s29_r_borrar1_otra'), v_mal));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.27 Cadena completa: borrar y volver desde cero
+do $$
+declare
+  c_caso constant text := '29.27 Cadena completa con el mismo correo: alta con prueba, borrar, volver (sin prueba), borrar otra vez y volver de nuevo: sigue sin prueba, y el correo está registrado una sola vez';
+  v_a text := public._test_s29_usuario(23, 'cadena29@test.elan');
+  v_r1 text; v_b1 text; v_b text; v_r2 text; v_r3 text; v_b2 text; v_c text;
+  v_m1 jsonb; v_m3 jsonb; v_n bigint;
+begin
+  v_r1 := public._test_s29_alta(v_a, 'S29 Cadena');
+  v_m1 := public._test_s29_mi(v_a);
+  v_b1 := public._test_s29_borrar(v_a, 'BORRAR', public._test_s29_pw(10));
+  v_b := public._test_s29_usuario(24, 'CADENA29@test.elan');
+  v_n := public._test_s29_n_huellas();
+  v_r2 := public._test_s29_alta(v_b, 'S29 Cadena 2');
+  v_b2 := public._test_s29_borrar(v_b, 'BORRAR', public._test_s29_pw(10));
+  v_c := public._test_s29_usuario(25, 'cadena29@test.elan');
+  v_r3 := public._test_s29_alta(v_c, 'S29 Cadena 3');
+  v_m3 := public._test_s29_mi(v_c);
+  perform public._test_chk(c_caso,
+    v_r1 = 'OK' and v_b1 = 'OK' and v_r2 = 'OK' and v_b2 = 'OK' and v_r3 = 'OK'
+      and (v_m1 ->> 'sin_prueba')::boolean is false and (v_m3 ->> 'sin_prueba')::boolean and v_m3 ->> 'situacion' = 'solo_lectura'
+      and public._test_s29_n_huellas() = v_n and public._test_s29_existe('cadena29@test.elan'),
+    format('%s %s %s %s %s | primera=%s última=%s', v_r1, v_b1, v_r2, v_b2, v_r3, v_m1 ->> 'situacion', v_m3 ->> 'situacion'));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.28 Relleno de huellas (cuentas existentes, también las borradas a mano después)
+do $$
+declare
+  c_caso constant text := '29.28 rellenar_huellas(): registra la huella (normalizada) del correo de cada miembro existente que no la tenga, devuelve cuántas agregó, es idempotente (la segunda vez 0) y no registra a quien no es miembro (un usuario sin cuenta)';
+  v_antes bigint; v_n1 integer; v_n2 integer; v_u text; v_tid_chofer boolean;
+begin
+  -- Un miembro de gmail con puntos y +algo, y un usuario sin cuenta.
+  v_u := public._test_s29_usuario(26, 'Relleno.Viejo+x@googlemail.com');
+  insert into public.miembros (user_id, transportista_id, rol)
+    values (v_u::uuid, (public._test_get('tenant_b_id'))::uuid, 'chofer');
+  perform public._test_s29_usuario(27, 'relleno29.sincuenta@test.elan');
+  delete from elan_privado.huellas_prueba;
+  v_n1 := elan_privado.rellenar_huellas();
+  v_antes := public._test_s29_n_huellas();
+  v_n2 := elan_privado.rellenar_huellas();
+  select public._test_s29_existe('chofer-a@test.elan') into v_tid_chofer;
+  perform public._test_chk(c_caso,
+    v_n1 > 3 and v_n1 = v_antes and v_n2 = 0 and public._test_s29_n_huellas() = v_antes
+      and public._test_s29_existe('admin-a@test.elan') and public._test_s29_existe('admin-b@test.elan') and v_tid_chofer
+      and public._test_s29_existe('rellenoviejo@gmail.com') and public._test_s29_existe('RellenoViejo+z@gmail.com')
+      and not public._test_s29_existe('relleno29.sincuenta@test.elan')
+      and v_antes = (select count(distinct elan_privado.huella_correo(u.email::text)) from public.miembros m join auth.users u on u.id = m.user_id),
+    format('primera=%s segunda=%s total=%s', v_n1, v_n2, v_antes));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 29.29 El orden del borrado no depende del orden de las cascadas
+do $$
+declare
+  c_caso constant text := '29.29 El orden del borrado es el de la función y no el de las cascadas de claves foráneas: aunque la clave de miembros hacia la cuenta no fuera en cascada (se cambia a NO ACTION un instante, dentro de este caso), una cuenta en solo lectura se borra igual, porque la función borra primero al miembro; y la clave se restituye';
+  v_uid text := public._test_s29_usuario(28, 'orden29@test.elan');
+  v_r text; v_filas text; v_user int; v_tipo "char"; v_tid uuid;
+begin
+  perform public._test_s29_alta(v_uid, 'S29 Orden');
+  v_tid := public._test_s29_tid(v_uid);
+  perform public._test_s29_datos(v_tid, v_uid);
+  perform public._test_s29_solo_lectura(v_tid);
+  begin
+    alter table public.miembros drop constraint miembros_transportista_id_fkey;
+    alter table public.miembros add constraint miembros_transportista_id_fkey
+      foreign key (transportista_id) references public.transportistas (id) on delete no action;
+    v_r := public._test_s29_borrar(v_uid, 'BORRAR', public._test_s29_pw(10));
+    v_filas := public._test_s29_filas(v_tid);
+    select count(*) into v_user from auth.users where id = v_uid::uuid;
+    raise exception 'deshacer';
+  exception when others then
+    if sqlerrm <> 'deshacer' then raise; end if;
+  end;
+  select c.confdeltype into v_tipo from pg_constraint c
+   where c.conrelid = 'public.miembros'::regclass and c.conname = 'miembros_transportista_id_fkey';
+  perform public._test_chk(c_caso,
+    v_r = 'OK' and v_filas = '0,0,0,0,0,0,0,0,0,0' and v_user = 0 and v_tipo = 'c'
+      and (select count(*) from auth.users where id = v_uid::uuid) = 1,
+    format('borrar=%s | filas=%s | usuario=%s | clave restituida=%s', v_r, v_filas, v_user, v_tipo));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- ---------------------------------------------------------------------
+-- Cierre: se caen los helpers
+-- ---------------------------------------------------------------------
+select set_config('request.jwt.claims', '', true);
+
+drop function public._test_s29_sumar(uuid);
+drop function public._test_s29_solo_lectura(uuid);
+drop function public._test_s29_reauth(text, integer);
+drop function public._test_s29_clave();
+drop function public._test_s29_norm(text);
+drop function public._test_s29_h(text);
+drop function public._test_s29_existe(text);
+drop function public._test_s29_n_huellas();
+drop function public._test_s29_mi(text);
+drop function public._test_s29_huella_cuenta(uuid);
+drop function public._test_s29_filas(uuid);
+drop function public._test_s29_datos(uuid, text);
+drop function public._test_s29_borrar(text, text, jsonb);
+drop function public._test_s29_alta(text, text);
+drop function public._test_s29_tid(text);
+drop function public._test_s29_usuario(integer, text);
+drop function public._test_s29_n_como(text, text);
+drop function public._test_s29_como(text, text, jsonb);
+drop function public._test_s29_pw(integer);
+drop function public._test_s29_jwt(text, jsonb);
+drop function public._test_s29_rol(text, text);
+drop function public._test_s29_intentar(text);
+
+do $$
+begin
+  perform public._test_chk(
+    '29.30 Cierre: los helpers _test_s29_* se cayeron, no quedaron triggers de prueba en auth.users, el trigger de proteger fin_prueba está habilitado y la clave sigue siendo una sola fila',
+    not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname like '\_test\_s29%')
+      and not exists (select 1 from pg_trigger where tgrelid = 'auth.users'::regclass and not tgisinternal)
+      and (select tgenabled from pg_trigger where tgrelid = 'public.suscripciones'::regclass and tgname = 'trg_10_proteger_fin_prueba') = 'O'
+      and (select count(*) from elan_privado.clave_huella) = 1);
+end
+$$;
+
+reset role;
+select set_config('request.jwt.claims', '', true);
+
+
+-- ---------------------------------------------------------------------
+-- 30) Solo lectura: también el nombre de la cuenta y el camión activo (migración 022)
+-- ---------------------------------------------------------------------
+-- Requiere 022_solo_lectura_nombre_y_camion.sql aplicada (y 021 para borrar_mi_cuenta). Prueba: en
+-- solo_lectura, cambiar el nombre (transportistas) o el camión activo (miembros) da PT402 y no cambia
+-- nada; el tema, el color y el tour siguen andando; en prueba, gracia y al_dia se puede; tras «Sumar 1
+-- mes» vuelve a poder; borrar_mi_cuenta, el alta, el service role, el SET NULL de la FK del camión
+-- activo y las otras cuentas no se ven afectados. Casos 30.0 a 30.10.
+-- Datos propios: usuarios 30000000-0000-4000-8000-0000000000NN y cuentas «S30 ...».
+-- Los helpers _test_s30_* se caen al final (caso 30.10).
+-- ---------------------------------------------------------------------
+
+reset role;
+select set_config('request.jwt.claims', '', true);
+
+create function public._test_s30_como(p_uid text, p_sql text, p_amr jsonb default null)
+returns text language plpgsql as $$
+declare v_state text; v_msg text; v_det text; v_hint text;
+begin
+  perform set_config('request.jwt.claims',
+    (jsonb_build_object('sub', p_uid, 'role', 'authenticated')
+      || case when p_amr is null then '{}'::jsonb else jsonb_build_object('amr', p_amr) end)::text, true);
+  set local role authenticated;
+  execute p_sql;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  return 'OK';
+exception when others then
+  get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text,
+                          v_det = pg_exception_detail, v_hint = pg_exception_hint;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  return v_state || '|' || v_msg || '|' || coalesce(v_det, '') || '|' || coalesce(v_hint, '');
+end;
+$$;
+
+create function public._test_s30_pw(p_seg integer)
+returns jsonb language sql stable as $$
+  select jsonb_build_array(jsonb_build_object('method', 'password',
+    'timestamp', floor(extract(epoch from now()))::bigint - p_seg))
+$$;
+
+create function public._test_s30_usuario(p_n integer, p_email text)
+returns text language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_uid uuid := ('30000000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid;
+begin
+  insert into auth.users (instance_id, id, aud, role, email)
+  values ('00000000-0000-0000-0000-000000000000', v_uid, 'authenticated', 'authenticated', p_email);
+  return v_uid::text;
+end;
+$$;
+
+create function public._test_s30_fijar(p_tid uuid, p_fin_prueba timestamptz, p_pagado timestamptz)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  alter table public.suscripciones disable trigger trg_10_proteger_fin_prueba;
+  update public.suscripciones
+     set fin_prueba = p_fin_prueba, pagado_hasta = p_pagado,
+         estado = case when p_pagado is null then 'prueba' else 'pagada' end
+   where transportista_id = p_tid;
+  alter table public.suscripciones enable trigger trg_10_proteger_fin_prueba;
+end;
+$$;
+
+-- Una cuenta de prueba: usuario, alta real, dos camiones y el primero como camión activo (todo como postgres).
+create function public._test_s30_cuenta(p_n integer, p_email text, p_nombre text)
+returns text language plpgsql as $$
+declare v_uid text; v_tid uuid; v_c1 uuid; v_c2 uuid;
+begin
+  v_uid := public._test_s30_usuario(p_n, p_email);
+  perform public._test_s30_como(v_uid, format('select public.create_transportista(%L)', p_nombre));
+  select transportista_id into v_tid from public.miembros where user_id = v_uid::uuid;
+  insert into public.camiones (transportista_id, patente) values (v_tid, 'S30A' || p_n) returning id into v_c1;
+  insert into public.camiones (transportista_id, patente) values (v_tid, 'S30B' || p_n) returning id into v_c2;
+  update public.miembros set camion_activo_id = v_c1 where user_id = v_uid::uuid;
+  perform public._test_set('s30_t' || p_n, v_tid::text);
+  perform public._test_set('s30_c1_' || p_n, v_c1::text);
+  perform public._test_set('s30_c2_' || p_n, v_c2::text);
+  return v_uid;
+end;
+$$;
+
+create function public._test_s30_nombre(p_tid text)
+returns text language sql security definer set search_path = public, pg_temp as $$
+  select nombre from public.transportistas where id = p_tid::uuid
+$$;
+
+create function public._test_s30_camion(p_uid text)
+returns text language sql security definer set search_path = public, pg_temp as $$
+  select coalesce(camion_activo_id::text, 'ninguno') from public.miembros where user_id = p_uid::uuid
+$$;
+
+create function public._test_s30_miembro(p_uid text)
+returns text language sql security definer set search_path = public, pg_temp as $$
+  select tema || '|' || coalesce(color_acento, '-') || '|' || tour_version_vista from public.miembros where user_id = p_uid::uuid
+$$;
+
+-- Cuentas: X (la que se pone en solo lectura), Y (otra cuenta, al día) y Z (para borrarse en solo lectura).
+select public._test_set('s30_u1', public._test_s30_cuenta(1, 'x30@test.elan', 'S30 X'));
+select public._test_set('s30_u2', public._test_s30_cuenta(2, 'y30@test.elan', 'S30 Y'));
+select public._test_set('s30_u3', public._test_s30_cuenta(3, 'z30@test.elan', 'S30 Z'));
+select public._test_set('uid_s30_duena', '30000000-0000-4000-8000-0000000000f1');
+insert into auth.users (instance_id, id, aud, role, email, raw_app_meta_data)
+values ('00000000-0000-0000-0000-000000000000', (public._test_get('uid_s30_duena'))::uuid, 'authenticated', 'authenticated',
+        'duena-s30@test.elan', '{"elan_admin": true}'::jsonb);
+
+select public._test_s30_fijar((public._test_get('s30_t1'))::uuid, now() - interval '40 days', null);
+select public._test_s30_fijar((public._test_get('s30_t2'))::uuid, now() - interval '40 days', now() + interval '10 days');
+select public._test_s30_fijar((public._test_get('s30_t3'))::uuid, now() - interval '40 days', null);
+
+do $$
+begin
+  perform public._test_chk('30.0 setup: tres cuentas con alta real, dos camiones cada una y el primero como camión activo; X y Z en solo lectura, Y al día',
+    public._test_s30_nombre(public._test_get('s30_t1')) = 'S30 X'
+      and public._test_s30_camion(public._test_get('s30_u1')) = public._test_get('s30_c1_1')
+      and public._test_s30_camion(public._test_get('s30_u2')) = public._test_get('s30_c1_2')
+      and public._test_s30_camion(public._test_get('s30_u3')) = public._test_get('s30_c1_3')
+      and (select count(*) from public.suscripciones where transportista_id in (
+            (public._test_get('s30_t1'))::uuid, (public._test_get('s30_t3'))::uuid)
+             and fin_prueba < now() - interval '30 days' and pagado_hasta is null) = 2);
+exception when others then
+  perform public._test_chk('30.0 setup: tres cuentas con alta real, dos camiones cada una y el primero como camión activo; X y Z en solo lectura, Y al día', false, sqlerrm);
+end
+$$;
+
+select public._test_set('s30_n1', public._test_s30_como(public._test_get('s30_u1'),
+  format($q$update public.transportistas set nombre = 'S30 renombrada' where id = %L$q$, public._test_get('s30_t1'))));
+select public._test_set('s30_n2', public._test_s30_como(public._test_get('s30_u1'), $q$update public.transportistas set nombre = 'S30 vacía' where false$q$));
+select public._test_set('s30_n3', public._test_s30_como(public._test_get('s30_u1'),
+  format($q$update public.transportistas set nombre = nombre where id = %L$q$, public._test_get('s30_t1'))));
+
+do $$
+declare
+  c_esperado constant text := 'PT402|suscripcion_vencida|Tu suscripción venció. Puedes ver tus datos, pero para cargar o cambiar algo tienes que pagar la suscripción.|Paga la suscripción para volver a cargar datos.';
+  c_caso constant text := '30.1 Solo lectura, nombre de la cuenta: cambiarlo da PT402 completo (el mismo error de la 020), también sin filas (where false, es de sentencia) y también reenviando el mismo valor; el nombre no cambia';
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s30_n1') = c_esperado and public._test_get('s30_n2') = c_esperado and public._test_get('s30_n3') = c_esperado
+      and public._test_s30_nombre(public._test_get('s30_t1')) = 'S30 X',
+    format('cambio=%s | where false=%s | mismo valor=%s | nombre=%s', public._test_get('s30_n1'), public._test_get('s30_n2'), public._test_get('s30_n3'), public._test_s30_nombre(public._test_get('s30_t1'))));
+end
+$$;
+
+select public._test_set('s30_k1', public._test_s30_como(public._test_get('s30_u1'),
+  format($q$update public.miembros set camion_activo_id = %L::uuid where user_id = auth.uid()$q$, public._test_get('s30_c2_1'))));
+select public._test_set('s30_k2', public._test_s30_como(public._test_get('s30_u1'), $q$update public.miembros set camion_activo_id = null where user_id = auth.uid()$q$));
+select public._test_set('s30_k3', public._test_s30_como(public._test_get('s30_u1'), $q$update public.miembros set camion_activo_id = camion_activo_id, tema = 'light' where user_id = auth.uid()$q$));
+
+do $$
+declare
+  c_esperado constant text := 'PT402|suscripcion_vencida|Tu suscripción venció. Puedes ver tus datos, pero para cargar o cambiar algo tienes que pagar la suscripción.|Paga la suscripción para volver a cargar datos.';
+  c_caso constant text := '30.2 Solo lectura, camión activo: elegir otro camión, quitarlo, o mencionarlo junto con el tema en el mismo UPDATE dan PT402 completo; el camión activo y el tema no cambian';
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s30_k1') = c_esperado and public._test_get('s30_k2') = c_esperado and public._test_get('s30_k3') = c_esperado
+      and public._test_s30_camion(public._test_get('s30_u1')) = public._test_get('s30_c1_1')
+      and public._test_s30_miembro(public._test_get('s30_u1')) like 'dark|%',
+    format('otro camión=%s | quitar=%s | con tema=%s | camión=%s | miembro=%s', public._test_get('s30_k1'), public._test_get('s30_k2'), public._test_get('s30_k3'),
+      public._test_s30_camion(public._test_get('s30_u1')), public._test_s30_miembro(public._test_get('s30_u1'))));
+end
+$$;
+
+select public._test_set('s30_a1', public._test_s30_como(public._test_get('s30_u1'), $q$update public.miembros set tema = 'light' where user_id = auth.uid()$q$));
+select public._test_set('s30_a2', public._test_s30_como(public._test_get('s30_u1'), $q$update public.miembros set color_acento = '#112233' where user_id = auth.uid()$q$));
+select public._test_set('s30_a3', public._test_s30_como(public._test_get('s30_u1'), $q$update public.miembros set tour_version_vista = 3 where user_id = auth.uid()$q$));
+select public._test_set('s30_a4', public._test_s30_como(public._test_get('s30_u1'), $q$update public.miembros set tema = 'dark', color_acento = '#445566', tour_version_vista = 4 where user_id = auth.uid()$q$));
+
+do $$
+declare
+  c_caso constant text := '30.3 Solo lectura, apariencia: el tema, el color de acento y la versión del tour de miembros siguen andando (solos y juntos): no es dato de negocio';
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s30_a1') = 'OK' and public._test_get('s30_a2') = 'OK' and public._test_get('s30_a3') = 'OK' and public._test_get('s30_a4') = 'OK'
+      and public._test_s30_miembro(public._test_get('s30_u1')) = 'dark|#445566|4'
+      and public._test_s30_camion(public._test_get('s30_u1')) = public._test_get('s30_c1_1'),
+    format('tema=%s | color=%s | tour=%s | los tres=%s | miembro=%s', public._test_get('s30_a1'), public._test_get('s30_a2'), public._test_get('s30_a3'), public._test_get('s30_a4'),
+      public._test_s30_miembro(public._test_get('s30_u1'))));
+end
+$$;
+
+do $$
+declare
+  c_caso constant text := '30.4 En prueba, gracia (también el borde) y al día se puede cambiar el nombre y el camión activo (y el camión activo vuelve a quedar como estaba); en el borde justo de solo lectura (fin_gracia) da PT402 en los dos';
+  v_mal text := ''; r record; v_n text; v_k text; v_n2 text;
+  v_tid uuid := (public._test_get('s30_t1'))::uuid; v_uid text := public._test_get('s30_u1');
+begin
+  for r in
+    select * from (values
+      ('prueba', now() + interval '10 days', null::timestamptz, true),
+      ('gracia (3 días vencida)', now() - interval '3 days', null, true),
+      ('gracia (borde: fin_prueba = ahora)', now(), null, true),
+      ('al_dia', now() - interval '40 days', now() + interval '10 days', true),
+      ('solo_lectura (borde: justo en fin_gracia)', (((now() at time zone 'America/Argentina/Buenos_Aires') - interval '7 days') at time zone 'America/Argentina/Buenos_Aires'), null, false)
+    ) as t(etiqueta, fin_prueba, pagado, puede)
+  loop
+    perform public._test_s30_fijar(v_tid, r.fin_prueba, r.pagado);
+    v_n := public._test_s30_como(v_uid, format($q$update public.transportistas set nombre = 'S30 X cambiada' where id = %L$q$, v_tid));
+    v_k := public._test_s30_como(v_uid, format($q$update public.miembros set camion_activo_id = %L::uuid where user_id = auth.uid()$q$, public._test_get('s30_c2_1')));
+    if r.puede then
+      if v_n <> 'OK' or v_k <> 'OK' or public._test_s30_nombre(v_tid::text) <> 'S30 X cambiada' or public._test_s30_camion(v_uid) <> public._test_get('s30_c2_1') then
+        v_mal := v_mal || format('[%s: nombre=%s camión=%s] ', r.etiqueta, v_n, v_k);
+      end if;
+      v_n2 := public._test_s30_como(v_uid, format($q$update public.transportistas set nombre = 'S30 X' where id = %L$q$, v_tid));
+      v_n2 := v_n2 || public._test_s30_como(v_uid, format($q$update public.miembros set camion_activo_id = %L::uuid where user_id = auth.uid()$q$, public._test_get('s30_c1_1')));
+      if v_n2 <> 'OKOK' then v_mal := v_mal || format('[%s: volver=%s] ', r.etiqueta, v_n2); end if;
+    else
+      if v_n not like 'PT402|suscripcion_vencida|%' or v_k not like 'PT402|suscripcion_vencida|%'
+         or public._test_s30_nombre(v_tid::text) <> 'S30 X' or public._test_s30_camion(v_uid) <> public._test_get('s30_c1_1') then
+        v_mal := v_mal || format('[%s: nombre=%s camión=%s] ', r.etiqueta, v_n, v_k);
+      end if;
+    end if;
+  end loop;
+  perform public._test_chk(c_caso, v_mal = '', format('casos mal: %s', v_mal));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlstate || ' ' || sqlerrm);
+end
+$$;
+
+select public._test_s30_fijar((public._test_get('s30_t1'))::uuid, now() - interval '40 days', null);
+
+select public._test_set('s30_p0', public._test_s30_como(public._test_get('s30_u1'),
+  format($q$update public.transportistas set nombre = 'S30 X pagada' where id = %L$q$, public._test_get('s30_t1'))));
+select public._test_set('s30_p1', public._test_s30_como(public._test_get('uid_s30_duena'),
+  format('select * from public.admin_sumar_mes(%L, %L)', public._test_get('s30_t1'), gen_random_uuid())));
+select public._test_set('s30_p2', public._test_s30_como(public._test_get('s30_u1'),
+  format($q$update public.transportistas set nombre = 'S30 X pagada' where id = %L$q$, public._test_get('s30_t1'))));
+select public._test_set('s30_p3', public._test_s30_como(public._test_get('s30_u1'),
+  format($q$update public.miembros set camion_activo_id = %L::uuid where user_id = auth.uid()$q$, public._test_get('s30_c2_1'))));
+
+do $$
+declare
+  c_caso constant text := '30.5 Tras «Sumar 1 mes» (la dueña, con admin_sumar_mes): antes del pago el nombre da PT402; después de sumar la cuenta vuelve a poder cambiar el nombre y el camión activo';
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s30_p0') like 'PT402|suscripcion_vencida|%' and public._test_get('s30_p1') = 'OK'
+      and public._test_get('s30_p2') = 'OK' and public._test_get('s30_p3') = 'OK'
+      and public._test_s30_nombre(public._test_get('s30_t1')) = 'S30 X pagada'
+      and public._test_s30_camion(public._test_get('s30_u1')) = public._test_get('s30_c2_1'),
+    format('antes=%s | sumar=%s | nombre=%s | camión=%s | nombre ahora=%s', public._test_get('s30_p0'), public._test_get('s30_p1'), public._test_get('s30_p2'), public._test_get('s30_p3'),
+      public._test_s30_nombre(public._test_get('s30_t1'))));
+end
+$$;
+
+select public._test_s30_fijar((public._test_get('s30_t1'))::uuid, now() - interval '40 days', null);
+update public.miembros set camion_activo_id = (public._test_get('s30_c1_1'))::uuid where user_id = (public._test_get('s30_u1'))::uuid;
+update public.transportistas set nombre = 'S30 X' where id = (public._test_get('s30_t1'))::uuid;
+
+select public._test_set('s30_b0', public._test_s30_como(public._test_get('s30_u3'), $q$update public.miembros set camion_activo_id = null where user_id = auth.uid()$q$));
+select public._test_set('s30_b1', public._test_s30_como(public._test_get('s30_u3'), 'select public.borrar_mi_cuenta(''BORRAR'')', public._test_s30_pw(30)));
+
+do $$
+declare
+  c_caso constant text := '30.6 borrar_mi_cuenta en solo lectura sigue andando con un camión activo elegido: el cambio de camión estaba bloqueado (PT402), y borrar la cuenta (que borra primero el miembro) borra la cuenta, el miembro, los camiones y el usuario sin error';
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s30_b0') like 'PT402|suscripcion_vencida|%' and public._test_get('s30_b1') = 'OK'
+      and not exists (select 1 from auth.users where id = (public._test_get('s30_u3'))::uuid)
+      and not exists (select 1 from public.miembros where user_id = (public._test_get('s30_u3'))::uuid)
+      and not exists (select 1 from public.transportistas where id = (public._test_get('s30_t3'))::uuid)
+      and not exists (select 1 from public.camiones where transportista_id = (public._test_get('s30_t3'))::uuid),
+    format('camión antes=%s | borrar=%s', public._test_get('s30_b0'), public._test_get('s30_b1')));
+end
+$$;
+
+select public._test_set('s30_y0', public._test_s30_como(public._test_get('s30_u2'),
+  format($q$update public.transportistas set nombre = 'S30 Y nueva' where id = %L$q$, public._test_get('s30_t2'))));
+select public._test_set('s30_y1', public._test_s30_como(public._test_get('s30_u2'),
+  format($q$update public.miembros set camion_activo_id = %L::uuid where user_id = auth.uid()$q$, public._test_get('s30_c2_2'))));
+select public._test_set('s30_y2', public._test_s30_como(public._test_get('s30_u2'),
+  format($q$update public.transportistas set nombre = 'S30 Y mete mano' where id = %L$q$, public._test_get('s30_t1'))));
+select public._test_set('s30_y3', public._test_s30_como(public._test_get('s30_u1'),
+  format($q$update public.transportistas set nombre = 'S30 X mete mano' where id = %L$q$, public._test_get('s30_t2'))));
+
+do $$
+declare
+  c_caso constant text := '30.7 Otra cuenta no se ve afectada: Y (al día) cambia su nombre y su camión activo con X en solo lectura; Y no puede tocar el nombre de X (0 filas, sin error, no cambia) y X, en solo lectura, recibe PT402 aunque apunte a la cuenta de Y (el bloqueo es de la cuenta de quien llama)';
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s30_y0') = 'OK' and public._test_get('s30_y1') = 'OK' and public._test_get('s30_y2') = 'OK'
+      and public._test_get('s30_y3') like 'PT402|suscripcion_vencida|%'
+      and public._test_s30_nombre(public._test_get('s30_t2')) = 'S30 Y nueva'
+      and public._test_s30_camion(public._test_get('s30_u2')) = public._test_get('s30_c2_2')
+      and public._test_s30_nombre(public._test_get('s30_t1')) = 'S30 X',
+    format('Y nombre=%s | Y camión=%s | Y a X=%s | X a Y=%s | nombre de X=%s', public._test_get('s30_y0'), public._test_get('s30_y1'), public._test_get('s30_y2'), public._test_get('s30_y3'),
+      public._test_s30_nombre(public._test_get('s30_t1'))));
+end
+$$;
+
+create function public._test_s30_intentar(p_sql text)
+returns text language plpgsql as $$
+declare v_state text; v_msg text;
+begin
+  execute p_sql;
+  return 'OK';
+exception when others then
+  get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text;
+  return v_state || '|' || v_msg;
+end;
+$$;
+
+do $$
+declare
+  c_caso constant text := '30.8 Sin cuenta de quien llama (SQL Editor / service role) con X en solo lectura: se puede cambiar el nombre y el camión activo, y borrar el camión activo hace el SET NULL de miembros_camion_activo_fk sin error (falla abierta de la 020)';
+  v_a text; v_b text; v_c text; v_d text; v_e text; v_f text;
+  v_t text := public._test_get('s30_t1'); v_u text := public._test_get('s30_u1');
+begin
+  v_a := public._test_s30_intentar(format($q$update public.transportistas set nombre = 'S30 X sin jwt' where id = %L$q$, v_t));
+  v_b := public._test_s30_intentar(format($q$update public.miembros set camion_activo_id = %L::uuid where user_id = %L$q$, public._test_get('s30_c2_1'), v_u));
+  v_c := public._test_s30_intentar(format($q$delete from public.camiones where id = %L$q$, public._test_get('s30_c2_1')));
+  v_d := public._test_s30_camion(v_u);
+  set local role service_role;
+  v_e := public._test_s30_intentar(format($q$update public.transportistas set nombre = 'S30 X service' where id = %L$q$, v_t));
+  v_f := public._test_s30_intentar(format($q$update public.miembros set camion_activo_id = %L::uuid where user_id = %L$q$, public._test_get('s30_c1_1'), v_u));
+  reset role;
+  perform public._test_chk(c_caso,
+    v_a = 'OK' and v_b = 'OK' and v_c = 'OK' and v_d = 'ninguno' and v_e = 'OK' and v_f = 'OK'
+      and public._test_s30_nombre(v_t) = 'S30 X service'
+      and public._test_s30_camion(v_u) = public._test_get('s30_c1_1'),
+    format('nombre=%s | camión=%s | borrar camión=%s | camión tras SET NULL=%s | service nombre=%s | service camión=%s', v_a, v_b, v_c, v_d, v_e, v_f));
+exception when others then
+  reset role;
+  perform public._test_chk(c_caso, false, sqlstate || ' ' || sqlerrm);
+end
+$$;
+
+select public._test_set('s30_u4', public._test_s30_usuario(4, 'nueva30@test.elan'));
+select public._test_set('s30_r4', public._test_s30_como(public._test_get('s30_u4'), 'select public.create_transportista(''S30 Nueva'')'));
+
+do $$
+declare
+  c_caso constant text := '30.9 El alta no se traba: un usuario nuevo crea su cuenta con create_transportista (INSERT, no UPDATE) y queda con su miembro y su prueba; el camión activo arranca en NULL';
+begin
+  perform public._test_chk(c_caso,
+    public._test_get('s30_r4') = 'OK'
+      and (select count(*) from public.miembros where user_id = (public._test_get('s30_u4'))::uuid and camion_activo_id is null) = 1
+      and (select count(*) from public.suscripciones s join public.miembros m on m.transportista_id = s.transportista_id
+            where m.user_id = (public._test_get('s30_u4'))::uuid and s.pagado_hasta is null and s.fin_prueba > now()) = 1,
+    format('alta=%s', public._test_get('s30_r4')));
+end
+$$;
+
+drop function public._test_s30_como(text, text, jsonb);
+drop function public._test_s30_pw(integer);
+drop function public._test_s30_usuario(integer, text);
+drop function public._test_s30_fijar(uuid, timestamptz, timestamptz);
+drop function public._test_s30_cuenta(integer, text, text);
+drop function public._test_s30_nombre(text);
+drop function public._test_s30_camion(text);
+drop function public._test_s30_miembro(text);
+drop function public._test_s30_intentar(text);
+
+do $$
+begin
+  perform public._test_chk(
+    '30.10 Cierre: los helpers _test_s30_* se cayeron, los dos triggers de la 022 siguen habilitados (solo en su columna) y el trigger de proteger fin_prueba está habilitado',
+    not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname like '\_test\_s30%')
+      and (select count(*) from pg_trigger t where t.tgname = 'trg_05_bloquear_solo_lectura' and t.tgenabled = 'O' and t.tgtype = 18
+            and ((t.tgrelid = 'public.transportistas'::regclass and t.tgattr::text = (select a.attnum::text from pg_attribute a where a.attrelid = t.tgrelid and a.attname = 'nombre'))
+              or (t.tgrelid = 'public.miembros'::regclass and t.tgattr::text = (select a.attnum::text from pg_attribute a where a.attrelid = t.tgrelid and a.attname = 'camion_activo_id')))) = 2
+      and (select tgenabled from pg_trigger where tgrelid = 'public.suscripciones'::regclass and tgname = 'trg_10_proteger_fin_prueba') = 'O');
+end
+$$;
+
+reset role;
+select set_config('request.jwt.claims', '', true);
+
 
 -- ---------------------------------------------------------------------
 -- 9) Resumen final: SIEMPRE lanza excepción (fuerza el ROLLBACK)

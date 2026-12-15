@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FieldShell } from '@/components/shared/field-shell';
 import { SubmitBar } from '@/components/shared/submit-bar';
-import { NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
+import { CamposSoloParaVer, NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { useTenantId } from '@/features/member/use-tenant-id';
 import { RecordNotFoundError } from '@/lib/data-errors';
 import { useSubmitFeedback } from '@/lib/use-submit-feedback';
@@ -72,6 +73,9 @@ export function CamionFormulario({ camion, camiones }: CamionFormularioProps) {
   const navigate = useNavigate();
   const tenantId = useTenantId();
   const editando = camion !== undefined;
+  // Cuenta «solo para mirar» y un camión ya cargado: esta pantalla es la única forma de VERLO. Modo lectura: todo apagado, sin «Guardar» ni
+  // «Archivar». El alta nunca llega acá en solo lectura (el router la reemplaza por un panel).
+  const soloVer = useSoloLectura() && editando;
   const esElPrimero = !editando && camiones.length === 0;
   const activos = camiones.filter((otro) => otro.activa);
   const esUnicoActivo = camion !== undefined && camion.activa && activos.length <= 1;
@@ -120,6 +124,7 @@ export function CamionFormulario({ camion, camiones }: CamionFormularioProps) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (soloVer) return; // solo para mirar: nada se envía
     const validation = validateCamionForm(values);
     if (!validation.ok) {
       setErrors(validation.errors);
@@ -187,6 +192,7 @@ export function CamionFormulario({ camion, camiones }: CamionFormularioProps) {
         <NotaSoloLectura />
         <PrimerCamionAviso activo={esElPrimero} />
 
+        <CamposSoloParaVer activo={soloVer}>
         <div className="space-y-3">
           <CampoCamion
             id={FIELD_DOM_IDS.patente}
@@ -254,11 +260,12 @@ export function CamionFormulario({ camion, camiones }: CamionFormularioProps) {
           onChange={(value) => setField('anio', value)}
           error={errors.anio}
         />
+        </CamposSoloParaVer>
 
-        <SubmitBar pending={pending} lento={lento} error={error} retryable={retryable} label="Guardar camión" />
+        {soloVer ? null : <SubmitBar pending={pending} lento={lento} error={error} retryable={retryable} label="Guardar camión" />}
       </form>
 
-      {camion ? (
+      {camion && !soloVer ? (
         <div className="border-t border-border pt-6">
           <ArchivarCamion
             activa={camion.activa}

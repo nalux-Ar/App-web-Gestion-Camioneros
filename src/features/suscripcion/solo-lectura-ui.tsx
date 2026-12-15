@@ -5,7 +5,13 @@ import { Lock } from 'lucide-react';
 import { Button, type ButtonProps } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useSoloLectura } from './solo-lectura';
-import { NOTA_SOLO_PARA_MIRAR, RUTA_SUSCRIPCION } from './suscripcion-textos';
+import {
+  BOTON_VOLVER_A_INICIO,
+  NOTA_SOLO_PARA_MIRAR,
+  PANEL_SOLO_PARA_MIRAR_TEXTO,
+  PANEL_SOLO_PARA_MIRAR_TITULO,
+  RUTA_SUSCRIPCION,
+} from './suscripcion-textos';
 
 /**
  * La explicación corta de por qué algo está desactivado: «Solo para mirar: paga la suscripción para cargar datos.». Entera es
@@ -28,6 +34,62 @@ export function NotaSoloLectura({ className, id }: { className?: string; id?: st
       <Lock className="mt-1 size-4 shrink-0" aria-hidden="true" />
       <span className="min-w-0 break-words">{NOTA_SOLO_PARA_MIRAR}</span>
     </Link>
+  );
+}
+
+/**
+ * Lo que se muestra en lugar de una pantalla que SOLO sirve para cargar o cambiar datos, cuando la cuenta está «solo para mirar».
+ * El formulario ni se monta (no pide datos ni toca borradores). Sin botón «Pagar» propio: ya está en el aviso de arriba de todas las
+ * pantallas (`AvisoSuscripcion`), y verlo dos veces confunde.
+ */
+export function PanelSoloParaMirar() {
+  return (
+    <section aria-labelledby="solo-para-mirar-titulo" data-solo-lectura-panel="" className="space-y-4 rounded-lg border border-border bg-muted p-4">
+      <div className="flex items-start gap-3">
+        <Lock className="mt-1 size-5 shrink-0" aria-hidden="true" />
+        <div className="min-w-0 space-y-2">
+          <h2 id="solo-para-mirar-titulo" className="text-lg font-semibold">
+            {PANEL_SOLO_PARA_MIRAR_TITULO}
+          </h2>
+          <p className="break-words text-base">{PANEL_SOLO_PARA_MIRAR_TEXTO}</p>
+        </div>
+      </div>
+      <Button asChild variant="outline" className="w-full">
+        <Link to="/">{BOTON_VOLVER_A_INICIO}</Link>
+      </Button>
+    </section>
+  );
+}
+
+/**
+ * Envuelve una pantalla que solo sirve para cargar o cambiar datos (el alta de un viaje, de un gasto…). Con la cuenta «solo para mirar»
+ * muestra `PanelSoloParaMirar` y NO monta `children`: no se pide nada ni se toca el borrador guardado (siguen ahí al pagar). Con la
+ * situación desconocida o cargando `useSoloLectura()` vale `false`: se muestra la pantalla, como siempre. Si la cuenta paga, vuelve sola.
+ */
+export function SoloSiPuedeCargar({ children }: { children: ReactNode }) {
+  if (useSoloLectura()) return <PanelSoloParaMirar />;
+  return <>{children}</>;
+}
+
+/**
+ * Los campos de una pantalla de edición que también es la única forma de VER el registro: con `activo` (cuenta «solo para mirar») van en
+ * un `<fieldset disabled>` (nada se puede cambiar, los `fieldset` de adentro quedan apagados también) pero con el texto bien legible,
+ * sin el 50 % de opacidad de lo apagado. En los grupos de opciones (categoría, método de pago…) se aclara solo la ELEGIDA: las demás
+ * quedan atenuadas, así se distingue cuál es. Sin `activo`, no agrega nada.
+ */
+export function CamposSoloParaVer({ activo, className, children }: { activo: boolean; className?: string; children: ReactNode }) {
+  if (!activo) return <>{children}</>;
+  return (
+    <fieldset
+      disabled
+      data-solo-lectura-campos=""
+      className={cn(
+        'min-w-0 space-y-5 [&_input:checked+span]:!opacity-100 [&_input:disabled]:!opacity-100 [&_label]:!opacity-100 [&_select:disabled]:!opacity-100 [&_textarea:disabled]:!opacity-100',
+        className,
+      )}
+    >
+      {children}
+    </fieldset>
   );
 }
 

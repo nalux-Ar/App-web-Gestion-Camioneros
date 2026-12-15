@@ -11,7 +11,8 @@ import {
   textosAvisoGracia,
 } from './suscripcion-textos';
 import * as textos from './suscripcion-textos';
-import { suscripcionDeEjemplo } from './suscripcion-simulacion';
+import { CLAVE_SIMULAR_SUSCRIPCION, SIMULAR_SIN_PRUEBA, suscripcionDeEjemplo, suscripcionSimulada } from './suscripcion-simulacion';
+import { esCuentaSinPrueba } from './suscripcion-tipos';
 
 describe('aviso de la prueba gratis: plural, singular y último día', () => {
   it.each([
@@ -95,5 +96,40 @@ describe('textos: español de «tú», sin voseo', () => {
     }
     expect(todos.length).toBeGreaterThan(20);
     for (const texto of todos) expect(texto).not.toMatch(voseo);
+  });
+});
+
+describe('cuenta sin prueba gratis (migración 021)', () => {
+  it('el aviso es exactamente el acordado, de «tú»', () => {
+    expect(textos.AVISO_SIN_PRUEBA).toBe('Ya usaste la prueba gratis con este correo. Para cargar datos tienes que pagar la suscripción.');
+    expect(textos.AVISO_SIN_PRUEBA).not.toMatch(/\b(tenés|pagá|usaste vos)\b/i);
+  });
+
+  it('`esCuentaSinPrueba` solo es true en «solo para mirar» con `sin_prueba`', () => {
+    expect(esCuentaSinPrueba({ situacion: 'solo_lectura', sin_prueba: true })).toBe(true);
+    expect(esCuentaSinPrueba({ situacion: 'solo_lectura', sin_prueba: false })).toBe(false);
+    for (const situacion of ['prueba', 'al_dia', 'gracia'] as const) {
+      expect(esCuentaSinPrueba({ situacion, sin_prueba: true }), situacion).toBe(false);
+    }
+  });
+
+  it('el detalle de la pantalla Suscripción dice por qué (sin fecha de vencimiento) solo para esa cuenta', () => {
+    expect(detalleDelEstado(suscripcionDeEjemplo('solo_lectura', new Date(), true))).toBe(textos.AVISO_SIN_PRUEBA);
+    expect(detalleDelEstado(suscripcionDeEjemplo('solo_lectura'))).toMatch(/^Venció el /);
+  });
+
+  it('la simulación de desarrollo tiene su estado «sin_prueba» (solo para mirar + sin_prueba) y las demás no lo marcan', () => {
+    expect(suscripcionDeEjemplo('solo_lectura', new Date(), true)).toMatchObject({ situacion: 'solo_lectura', puede_escribir: false, sin_prueba: true });
+    for (const situacion of ['prueba', 'al_dia', 'gracia', 'solo_lectura'] as const) {
+      expect(suscripcionDeEjemplo(situacion).sin_prueba, situacion).toBe(false);
+    }
+    // Pedir «sin prueba» con otra situación no inventa una cuenta imposible.
+    expect(suscripcionDeEjemplo('al_dia', new Date(), true).sin_prueba).toBe(false);
+    window.localStorage.setItem(CLAVE_SIMULAR_SUSCRIPCION, SIMULAR_SIN_PRUEBA);
+    try {
+      expect(suscripcionSimulada()).toMatchObject({ situacion: 'solo_lectura', sin_prueba: true });
+    } finally {
+      window.localStorage.removeItem(CLAVE_SIMULAR_SUSCRIPCION);
+    }
   });
 });

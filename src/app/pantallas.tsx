@@ -152,6 +152,13 @@ export const ConfiguracionPage = pantalla(
     ),
   ),
 );
+export const BorrarCuentaPage = pantalla(
+  crearPantalla(() =>
+    import('@/features/configuracion/borrar-cuenta-page').then(
+      (m) => m.BorrarCuentaPage,
+    ),
+  ),
+);
 export const SuscripcionPage = pantalla(
   crearPantalla(() =>
     import('@/features/suscripcion/suscripcion-page').then(

@@ -9,6 +9,8 @@ import { Spinner } from '@/components/shared/spinner';
 import { cn } from '@/lib/utils';
 import { useSubmitFeedback } from '@/lib/use-submit-feedback';
 import { useMember } from '@/features/member/use-member';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
+import { NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { GUARDAR_NOMBRE_CONTEXT, validateNombre } from './nombre';
 import { useActualizarNombre } from './use-actualizar-nombre';
 
@@ -41,6 +43,8 @@ export function NombreCard() {
 
   const currentName = member?.transportistaNombre ?? '';
   const puedeEditar = member?.rol === 'admin';
+  // Cuenta «solo para mirar»: el nombre se ve pero no se cambia (campo de solo lectura y «Guardar» apagado, con la nota que explica por qué).
+  const soloLectura = useSoloLectura();
 
   const [draft, setDraft] = useState(currentName);
   // El nombre del contexto que el campo tomó como punto de partida. Si el
@@ -71,7 +75,7 @@ export function NombreCard() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!member || member.rol !== 'admin' || pending) return;
+    if (!member || member.rol !== 'admin' || pending || soloLectura) return;
 
     const validation = validateNombre(draft);
     if (!validation.ok) {
@@ -126,9 +130,9 @@ export function NombreCard() {
               value={draft}
               onChange={handleChange}
               autoComplete="organization"
-              readOnly={pending || !puedeEditar}
-              aria-readonly={!puedeEditar}
-              className={cn(!puedeEditar && 'bg-muted text-muted-foreground')}
+              readOnly={pending || !puedeEditar || soloLectura}
+              aria-readonly={!puedeEditar || soloLectura}
+              className={cn((!puedeEditar || soloLectura) && 'bg-muted text-muted-foreground')}
               aria-invalid={validationError !== null}
               aria-describedby={describedBy || undefined}
             />
@@ -150,7 +154,7 @@ export function NombreCard() {
               pantalla: no se repite acá. */}
           {error ? <InlineError message={error} retryAsSubmit={retryable} /> : null}
 
-          <Button type="submit" className="w-full sm:w-auto" disabled={!puedeEditar || pending || !changed} aria-busy={pending}>
+          <Button type="submit" className="w-full sm:w-auto" disabled={!puedeEditar || soloLectura || pending || !changed} aria-busy={pending}>
             {pending ? (
               <>
                 <Spinner /> Guardando…
@@ -159,6 +163,8 @@ export function NombreCard() {
               'Guardar'
             )}
           </Button>
+
+          {soloLectura ? <NotaSoloLectura /> : null}
 
           {/* Siempre en el DOM: los lectores de pantalla anuncian el texto cuando aparece. */}
           <div aria-live="polite" className="min-h-6 text-base text-muted-foreground">

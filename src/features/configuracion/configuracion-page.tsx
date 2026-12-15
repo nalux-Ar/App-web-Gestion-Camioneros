@@ -29,6 +29,7 @@ import { useMember } from '@/features/member/use-member';
 import { TarjetaLegal } from '@/features/legal/tarjeta-legal';
 import { ReportarCard } from '@/features/reportar/reportar-card';
 import { REPORTAR_VISIBLE } from '@/features/reportar/reportar-config';
+import { BorrarCuentaCard } from './borrar-cuenta-card';
 import { CerrarSesion } from './cerrar-sesion';
 import { TarjetaCuentas } from '@/features/suscripcion/tarjeta-cuentas';
 import { NombreCard } from './nombre-card';
@@ -300,6 +301,9 @@ export function ConfiguracionPage() {
 
       {/* Privacidad, términos y los botones de arrepentimiento y baja (de lectura: no se desactivan con la cuenta «solo para mirar»). */}
       <TarjetaLegal />
+
+      {/* La zona de peligro, al final. De lectura: siempre disponible, también con la cuenta «solo para mirar». */}
+      <BorrarCuentaCard />
     </div>
   );
 }

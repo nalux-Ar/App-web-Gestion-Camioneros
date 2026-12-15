@@ -192,6 +192,7 @@ export function ayudaConfiguracion(reportarVisible: boolean): AyudaPantalla {
       'Aquí ves con qué cuenta iniciaste sesión y puedes cerrarla.',
       'Puedes cambiar tu nombre y entrar a tus camiones.',
       'Elige el tema claro u oscuro y el color de los botones: se guarda solo.',
+      'Al final puedes borrar tu cuenta. Se borra todo para siempre y no se puede deshacer.',
       ...(reportarVisible ? [PUNTO_REPORTAR] : []),
     ],
   };

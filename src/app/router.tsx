@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { AuthShell } from '@/features/auth/components/auth-shell';
 import { AppShell } from '@/features/layout/app-shell';
 import { LegalShell } from '@/features/legal/legal-shell';
+import { SoloSiPuedeCargar } from '@/features/suscripcion/solo-lectura-ui';
 import { REPORTAR_VISIBLE } from '@/features/reportar/reportar-config';
 import { RecoveryGuard, RequireAuth, RequireGuest, RequireMember, RequireNoMember } from './guards';
 import {
@@ -10,6 +11,7 @@ import {
   CamionFormPage,
   ArrepentimientoPage,
   BajaPage,
+  BorrarCuentaPage,
   ClienteDetallePage,
   ClienteFormPage,
   ClientesPage,
@@ -121,41 +123,45 @@ export function AppRouter() {
         >
           <Route index element={<InicioPage />} />
           <Route path="viajes" element={<ViajesPage />} />
-          <Route path="viajes/nuevo" element={<ViajeFormPage modo="nuevo" />} />
+          <Route path="viajes/nuevo" element={<SoloSiPuedeCargar><ViajeFormPage modo="nuevo" /></SoloSiPuedeCargar>} />
           <Route path="viajes/:id" element={<ViajeDetallePage />} />
-          <Route path="viajes/:id/editar" element={<ViajeFormPage modo="editar" />} />
+          <Route path="viajes/:id/editar" element={<SoloSiPuedeCargar><ViajeFormPage modo="editar" /></SoloSiPuedeCargar>} />
           {/* «Sumar gastos que ya cargué»: se llega SOLO desde el detalle de un viaje, que va en la URL (el `:id` lo valida la pantalla
               con `isUuid`). Mismos 3 segmentos que `viajes/:id/editar`, pero `sumar-gastos` es literal: no chocan. */}
-          <Route path="viajes/:id/sumar-gastos" element={<SumarGastosPage />} />
+          <Route path="viajes/:id/sumar-gastos" element={<SoloSiPuedeCargar><SumarGastosPage /></SoloSiPuedeCargar>} />
           {/* «Quitar gastos del viaje», el inverso: también solo desde el detalle de un viaje y con el `:id` validado por la pantalla.
               `quitar-gastos` es literal, igual que `sumar-gastos`: no choca con `viajes/:id/editar`. */}
-          <Route path="viajes/:id/quitar-gastos" element={<QuitarGastosPage />} />
+          <Route path="viajes/:id/quitar-gastos" element={<SoloSiPuedeCargar><QuitarGastosPage /></SoloSiPuedeCargar>} />
+          {/* Con la cuenta «solo para mirar» las pantallas que SOLO sirven para cargar o cambiar muestran un panel (`SoloSiPuedeCargar`) y no se
+              montan. Las de edición de gastos, camiones y devoluciones NO se envuelven: son la única forma de ver el registro y pasan a modo lectura. */}
           {/* Las devoluciones se cargan SOLO desde el detalle de un viaje y se editan desde ahí o desde la pestaña Devoluciones de
               `/viajes` (`?vista=devoluciones`, que no es una ruta aparte): rutas anidadas bajo el viaje (el viaje va en la URL). No
               chocan con las de arriba: react-router rankea por segmentos y estas tienen 4 y 5 (`nueva` es literal). */}
-          <Route path="viajes/:viajeId/devoluciones/nueva" element={<DevolucionFormPage modo="nuevo" />} />
+          <Route path="viajes/:viajeId/devoluciones/nueva" element={<SoloSiPuedeCargar><DevolucionFormPage modo="nuevo" /></SoloSiPuedeCargar>} />
           <Route path="viajes/:viajeId/devoluciones/:id/editar" element={<DevolucionFormPage modo="editar" />} />
           <Route path="gastos" element={<GastosPage />} />
-          <Route path="gastos/nuevo" element={<GastoFormPage modo="nuevo" />} />
+          <Route path="gastos/nuevo" element={<SoloSiPuedeCargar><GastoFormPage modo="nuevo" /></SoloSiPuedeCargar>} />
           {/* «Sumar varios a un viaje», desde la lista de Gastos. `sumar-a-viaje` es literal, igual que `nuevo`: no choca con `gastos/:id/editar` (tiene
               un segmento de más). */}
-          <Route path="gastos/sumar-a-viaje" element={<SumarAViajePage />} />
+          <Route path="gastos/sumar-a-viaje" element={<SoloSiPuedeCargar><SumarAViajePage /></SoloSiPuedeCargar>} />
           <Route path="gastos/:id/editar" element={<GastoFormPage modo="editar" />} />
           {/* `clientes/nuevo` (literal) gana sobre `clientes/:id`: react-router rankea los segmentos literales primero. El
               `:id` lo valida cada pantalla con `isUuid` (si no es uuid, "Cliente no encontrado" sin consultar nada). */}
           <Route path="clientes" element={<ClientesPage />} />
-          <Route path="clientes/nuevo" element={<ClienteFormPage modo="nuevo" />} />
+          <Route path="clientes/nuevo" element={<SoloSiPuedeCargar><ClienteFormPage modo="nuevo" /></SoloSiPuedeCargar>} />
           <Route path="clientes/:id" element={<ClienteDetallePage />} />
-          <Route path="clientes/:id/editar" element={<ClienteFormPage modo="editar" />} />
+          <Route path="clientes/:id/editar" element={<SoloSiPuedeCargar><ClienteFormPage modo="editar" /></SoloSiPuedeCargar>} />
           {/* Camiones: se llega desde Configuración (y desde Inicio mientras no hay ninguno); no están en la barra de abajo.
               `camiones/nuevo` (literal) gana sobre `camiones/:id/editar`; el `:id` lo valida la pantalla con `isUuid`. */}
           <Route path="camiones" element={<CamionesPage />} />
-          <Route path="camiones/nuevo" element={<CamionFormPage modo="nuevo" />} />
+          <Route path="camiones/nuevo" element={<SoloSiPuedeCargar><CamionFormPage modo="nuevo" /></SoloSiPuedeCargar>} />
           <Route path="camiones/:id/editar" element={<CamionFormPage modo="editar" />} />
           {/* El Resumen reemplazó a "Reportes" (que era un "próximamente"): la ruta vieja redirige conservando la búsqueda. */}
           <Route path="resumen" element={<ResumenPage />} />
           <Route path="reportes" element={<RedirigirAResumen />} />
           <Route path="configuracion" element={<ConfiguracionPage />} />
+          {/* «Borrar mi cuenta»: se llega SOLO desde la última tarjeta de Configuración. De lectura: también con la cuenta «solo para mirar». Sin «Ayuda». */}
+          <Route path="configuracion/borrar-cuenta" element={<BorrarCuentaPage />} />
           {/* «Suscripción»: en qué estado está la cuenta y cómo pagar. SIEMPRE accesible, también con la cuenta «solo para mirar». */}
           <Route path="suscripcion" element={<SuscripcionPage />} />
           {/* El panel de la dueña de la plataforma: la propia pantalla redirige a Inicio a quien no lo es (`soy_admin_elan()`). Sin «Ayuda». */}

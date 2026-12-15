@@ -31,7 +31,7 @@ import { SubmitBar } from '@/components/shared/submit-bar';
 import { ConfirmDelete } from '@/components/shared/confirm-delete';
 import { MemberContext, type MemberContextValue } from '@/features/member/member-context';
 import { queryClient } from '@/lib/query-client';
-import { DataRequestError, mapDataError } from '@/lib/data-errors';
+import { DataRequestError, isRetryableDataError, mapDataError } from '@/lib/data-errors';
 import { AvisoSuscripcion } from './aviso-suscripcion';
 import { BotonPagar } from './boton-pagar';
 import { BotonDeCarga, NotaSoloLectura } from './solo-lectura-ui';
@@ -119,6 +119,31 @@ describe('aviso de arriba', () => {
     await montar(<AvisoSuscripcion />);
     expect(texto()).toContain('Elan quedó solo para mirar. Para volver a cargar datos, paga la suscripción.');
     expect([...app.querySelectorAll('a')].some((a) => a.textContent === 'Pagar')).toBe(true);
+  });
+
+  it('solo lectura SIN PRUEBA (el correo ya la usó): dice por qué en lugar de «Elan quedó solo para mirar…», con el mismo botón «Pagar»', async () => {
+    conSituacion('solo_lectura', { sin_prueba: true });
+    await montar(<AvisoSuscripcion />);
+    expect(texto()).toContain('Ya usaste la prueba gratis con este correo. Para cargar datos tienes que pagar la suscripción.');
+    expect(texto()).not.toContain('Elan quedó solo para mirar');
+    const pagar = [...app.querySelectorAll('a')].find((a) => a.textContent === 'Pagar');
+    expect(pagar?.getAttribute('href')).toBe('/suscripcion');
+    expect(aviso()?.getAttribute('data-aviso-suscripcion')).toBe('solo_lectura');
+  });
+
+  it('`sin_prueba` solo cuenta en «solo para mirar»: una cuenta al día (pagó después) no dice nada', async () => {
+    conSituacion('al_dia', { sin_prueba: true });
+    await montar(<AvisoSuscripcion />);
+    expect(aviso()).toBeNull();
+  });
+
+  it('una base sin la migración 021 (la fila no trae `sin_prueba`) se lee como «con prueba»: el aviso de siempre', async () => {
+    const { sin_prueba: _quitada, ...sinLaColumna } = suscripcionDeEjemplo('solo_lectura');
+    void _quitada;
+    h.rpc.mockImplementation((fn) => (fn === 'mi_suscripcion' ? ok([sinLaColumna]) : ok(false)));
+    await montar(<AvisoSuscripcion />);
+    expect(texto()).toContain('Elan quedó solo para mirar. Para volver a cargar datos, paga la suscripción.');
+    expect(texto()).not.toContain('Ya usaste la prueba gratis');
   });
 
   it.each(['/suscripcion', '/suscripcion/'])('en la propia pantalla de Suscripción (%s) no se muestra (repetía lo mismo y bajaba el botón de pago)', async (ruta) => {
@@ -304,6 +329,17 @@ describe('pantalla Suscripción', () => {
     conSituacion('solo_lectura');
     await montar(<SuscripcionPage />);
     expect(texto()).toContain('Solo para mirar');
+    expect(texto()).toMatch(/Venció el .*Puedes ver tus datos, pero para cargar o cambiar algo tienes que pagar\./);
+  });
+
+  it('en solo lectura SIN PRUEBA dice «Ya usaste la prueba gratis con este correo…» (y no una fecha de vencimiento inventada) y deja pagar', async () => {
+    conSituacion('solo_lectura', { sin_prueba: true });
+    vi.stubEnv('VITE_SUSCRIPCION_LINK_PAGO', 'https://mpago.la/abc');
+    await montar(<SuscripcionPage />);
+    expect(texto()).toContain('Solo para mirar');
+    expect(texto()).toContain('Ya usaste la prueba gratis con este correo. Para cargar datos tienes que pagar la suscripción.');
+    expect(texto()).not.toContain('Venció el');
+    expect(app.querySelector('a[href="https://mpago.la/abc"]')).not.toBeNull();
   });
 });
 
@@ -315,6 +351,12 @@ describe('error PT402 (suscripción vencida)', () => {
     expect(mensaje).toBe('Tu suscripción venció. Puedes ver tus datos, pero para cargar o cambiar algo tienes que pagar la suscripción.');
     expect(mensaje).not.toContain('suscripcion_vencida');
     expect(mapDataError({ code: '', message: 'x', status: 402 })).toBe(mensaje);
+  });
+
+  it('al cargar el primer camión tras el alta de una cuenta sin prueba (PT402), el formulario del camión muestra este mismo mensaje y no un error genérico', async () => {
+    const { GUARDAR_CAMION_CONTEXT } = await import('@/features/camiones/constants');
+    expect(mapDataError(pt402, GUARDAR_CAMION_CONTEXT)).toBe(mapDataError(pt402));
+    expect(isRetryableDataError(pt402, GUARDAR_CAMION_CONTEXT)).toBe(false); // no ofrece un «Reintentar» que nunca puede andar
   });
 
   it('un guardado que falla con PT402 vuelve a pedir la situación de la cuenta', async () => {

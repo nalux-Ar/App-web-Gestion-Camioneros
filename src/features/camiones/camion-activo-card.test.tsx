@@ -45,6 +45,7 @@ import { camionesKeys } from '@/features/camiones/camiones-keys';
 import { CAMION_ARCHIVADO_MESSAGE, CAMION_ELEGIDO_NO_EXISTE_MESSAGE } from '@/features/camiones/constants';
 import { NETWORK_SAVE_ERROR_MESSAGE } from '@/lib/data-errors';
 import { queryClient } from '@/lib/query-client';
+import { SoloLecturaContext } from '@/features/suscripcion/solo-lectura';
 
 const ok = (data: unknown): Resp => ({ data, error: null, status: 200 });
 const fail = (code: string, message: string, status = 400): Resp => ({ data: null, error: { code, message, details: '', hint: '' }, status });
@@ -111,6 +112,9 @@ function AuthHarness({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+// La cuenta «solo para mirar» (lo que calcula `SuscripcionProvider`): cada prueba lo fija antes de montar.
+let soloLectura = false;
+
 let root: Root;
 let container: HTMLElement;
 let errorSpy: ReturnType<typeof vi.spyOn>;
@@ -133,12 +137,14 @@ async function mount(entry: InitialEntry = '/') {
         <AuthHarness>
           <MemberProvider>
             <MemoryRouter initialEntries={[entry]}>
-              <RequireMember>
-                <Routes>
-                  <Route path="/" element={<InicioPage />} />
-                  <Route path="/camiones" element={<CamionesPage />} />
-                </Routes>
-              </RequireMember>
+              <SoloLecturaContext.Provider value={soloLectura}>
+                <RequireMember>
+                  <Routes>
+                    <Route path="/" element={<InicioPage />} />
+                    <Route path="/camiones" element={<CamionesPage />} />
+                  </Routes>
+                </RequireMember>
+              </SoloLecturaContext.Provider>
             </MemoryRouter>
           </MemberProvider>
         </AuthHarness>
@@ -184,6 +190,7 @@ let invalidateSpy: ReturnType<typeof vi.spyOn>;
 const invalidoCamiones = () => invalidadas.some((k) => JSON.stringify(k) === JSON.stringify(camionesKeys.list('tenant-a')));
 
 beforeEach(() => {
+  soloLectura = false;
   h.calls.length = 0;
   LISTA = [A, B];
   CAMION_ACTIVO = null;
@@ -309,6 +316,60 @@ describe('tarjeta del camión activo: 1 solo camión activo', () => {
     expect(tituloDe(tarjeta()!)).toBe('Tu camión');
     expect(tarjeta()!.textContent).toContain('AB 123 CD');
     expect(updates()).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Cuenta «solo para mirar»
+// ---------------------------------------------------------------------------
+describe('tarjeta del camión activo: cuenta «solo para mirar»', () => {
+  it('2 o más camiones: muestra cuál es el activo en una línea, SIN controles para elegir, y no escribe nada', async () => {
+    soloLectura = true;
+    LISTA = [B, A];
+    CAMION_ACTIVO = B.id;
+    await mount();
+    const region = tarjeta()!;
+    expect(tituloDe(region)).toBe('Camión activo');
+    expect(region.textContent).toContain('ABC 123');
+    expect(region.textContent).not.toContain('AB 123 CD');
+    expect(region.querySelectorAll('input, select, button')).toHaveLength(0);
+    expect(radios()).toHaveLength(0);
+    expect(select()).toBeNull();
+    expect(updates()).toHaveLength(0);
+  });
+
+  it('con una lista larga (selector desplegable) tampoco hay nada para elegir', async () => {
+    soloLectura = true;
+    LISTA = [A, B, C, D, E];
+    CAMION_ACTIVO = C.id;
+    await mount();
+    expect(select()).toBeNull();
+    expect(tarjeta()!.textContent).toContain('CC 333 CC');
+    expect(updates()).toHaveLength(0);
+  });
+
+  it('si no hay uno elegido, no lo pide (no se puede elegir)', async () => {
+    soloLectura = true;
+    LISTA = [A, B];
+    CAMION_ACTIVO = null;
+    await mount();
+    expect(tarjeta()).toBeNull();
+    expect(bodyText()).not.toContain(PIDE_ELEGIR);
+    expect(updates()).toHaveLength(0);
+  });
+
+  it('con un solo camión sigue igual: «Tu camión»', async () => {
+    soloLectura = true;
+    LISTA = [A, X];
+    await mount();
+    expect(tituloDe(tarjeta()!)).toBe('Tu camión');
+  });
+
+  it('con la cuenta al día (misma situación de siempre) se sigue pudiendo elegir', async () => {
+    LISTA = [A, B];
+    CAMION_ACTIVO = B.id;
+    await mount();
+    expect(radios()).toHaveLength(2);
   });
 });
 

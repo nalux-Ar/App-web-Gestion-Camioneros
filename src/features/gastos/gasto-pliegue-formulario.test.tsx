@@ -76,6 +76,7 @@ import { COMBUSTIBLE_CATEGORIA_ID, GASTOS_VARIOS_CATEGORIA_ID, MAX_DESCRIPCION }
 import type { Categoria } from '@/features/gastos/categorias';
 import { DESCRIPCION_OBLIGATORIA_MESSAGE, VIAJE_INVALIDO_MESSAGE } from '@/features/gastos/gasto-form';
 import { queryClient } from '@/lib/query-client';
+import { SoloLecturaContext } from '@/features/suscripcion/solo-lectura';
 
 type Resp = { data: unknown; error: { message: string; code: string; details?: string; hint?: string } | null; status: number };
 const ok = (data: unknown): Resp => ({ data, error: null, status: 200 });
@@ -167,6 +168,9 @@ function DetalleProbe() {
   return <div id="detalle-del-viaje" data-path={location.pathname} />;
 }
 
+// La cuenta «solo para mirar» (lo que calcula `SuscripcionProvider`): cada prueba lo fija antes de montar.
+let soloLectura = false;
+
 let root: Root;
 let container: HTMLElement;
 let errorSpy: ReturnType<typeof vi.spyOn>;
@@ -189,6 +193,7 @@ async function mount(entry: InitialEntry = '/gastos/nuevo') {
         <AuthHarness>
           <MemberProvider>
             <MemoryRouter initialEntries={[entry]}>
+              <SoloLecturaContext.Provider value={soloLectura}>
               <RequireMember>
                 <Routes>
                   <Route path="/gastos/nuevo" element={<GastoFormPage modo="nuevo" />} />
@@ -197,6 +202,7 @@ async function mount(entry: InitialEntry = '/gastos/nuevo') {
                   <Route path="/viajes/:id" element={<DetalleProbe />} />
                 </Routes>
               </RequireMember>
+              </SoloLecturaContext.Provider>
             </MemoryRouter>
           </MemberProvider>
         </AuthHarness>
@@ -294,6 +300,7 @@ const ultimoCampo = () => [...document.querySelectorAll('form input:not([type="h
 const textoDelBoton = (boton: HTMLButtonElement | null) => boton?.textContent ?? null;
 
 beforeEach(() => {
+  soloLectura = false;
   vi.useFakeTimers({ toFake: ['Date'] });
   ponerHoy(HOY);
   h.calls.length = 0;
@@ -1298,5 +1305,47 @@ describe('lo que se manda al guardar es lo mismo, con el pliegue sin abrir, abie
     await guardar();
     expect(filaDe(inserts()[0]!).viaje_id).toBe(V_PILAR.id);
     expect(byId('detalle-del-viaje')!.dataset.path).toBe(`/viajes/${V_PILAR.id}`);
+  });
+});
+
+/** Todo control del formulario (menos los enlaces) tiene que estar apagado: por sí mismo o por un `<fieldset disabled>` que lo envuelve. */
+const controlesVivos = () =>
+  [...document.querySelectorAll<HTMLElement>('form input, form select, form textarea, form button')].filter(
+    (el) => !el.matches(':disabled') && el.closest('fieldset[disabled]') === null,
+  );
+
+describe('gasto: cuenta «solo para mirar» (modo lectura)', () => {
+  const escrituras = () => h.calls.filter((c) => c.ops.some((o) => ['update', 'insert', 'delete', 'rpc'].includes(o.m)) || c.target.startsWith('rpc:'));
+
+  it('se abre como «Ver gasto»: datos a la vista, todo apagado (aun la fecha y la nota), sin Guardar ni Eliminar, con una sola nota', async () => {
+    soloLectura = true;
+    await mount(EDITAR);
+    expect(document.querySelector('h1')!.textContent).toBe('Ver gasto');
+    expect(controlesVivos()).toEqual([]);
+    expect(buttons().some((b) => b.textContent?.includes('Guardar'))).toBe(false);
+    expect(buttons().some((b) => b.textContent?.includes('Eliminar'))).toBe(false);
+    expect(document.querySelectorAll('[data-solo-lectura-nota]')).toHaveLength(1);
+    expect(document.querySelector('[data-solo-lectura-campos]')!.className).toContain('min-w-0');
+    // No quedan botones «Cambiar» ni «Agregar nota o viaje» apagados sin sentido: la fecha y la nota se ven abiertas.
+    expect(buttons().some((b) => b.textContent?.includes('Agregar nota o viaje'))).toBe(false);
+    expect(byId('gasto-fecha')).not.toBeNull();
+    expect(escrituras()).toHaveLength(0);
+  });
+
+  it('mandar el formulario igual (Enter) no guarda nada', async () => {
+    soloLectura = true;
+    await mount(EDITAR);
+    await act(async () => {
+      document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(escrituras()).toHaveLength(0);
+  });
+
+  it('con la cuenta al día sigue como «Editar gasto», con Guardar y Eliminar', async () => {
+    await mount(EDITAR);
+    expect(document.querySelector('h1')!.textContent).toBe('Editar gasto');
+    expect(buttons().some((b) => b.textContent?.includes('Guardar gasto'))).toBe(true);
+    expect(buttons().some((b) => b.textContent?.includes('Eliminar gasto'))).toBe(true);
   });
 });

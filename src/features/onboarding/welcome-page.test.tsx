@@ -56,3 +56,40 @@ describe('bienvenida: los textos', () => {
     expect(h.rpc).not.toHaveBeenCalled();
   });
 });
+
+describe('bienvenida: una cuenta cuyo correo ya usó la prueba gratis (migración 021)', () => {
+  async function escribirYEnviar() {
+    await act(async () => {
+      const campo = app.querySelector<HTMLInputElement>('#nombre-transportista')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(campo, 'Transportes Ejemplo');
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      app.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    for (let i = 0; i < 3; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+  }
+
+  it('el alta NO se frena: la base crea la cuenta (sin prueba) y se entra como siempre', async () => {
+    h.rpc.mockResolvedValue({ data: 'id-cuenta', error: null });
+    await escribirYEnviar();
+    expect(h.rpc).toHaveBeenCalledWith('create_transportista', { p_nombre: 'Transportes Ejemplo' });
+    expect(app.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('si la base contestara PT402 al crear la cuenta, se ve el mensaje de solo lectura existente y no «No pudimos crear tu cuenta»', async () => {
+    h.rpc.mockResolvedValue({ data: null, error: { code: 'PT402', message: 'suscripcion_vencida', details: '', hint: '' }, status: 402 });
+    await escribirYEnviar();
+    expect(app.querySelector('[role="alert"]')!.textContent).toBe(
+      'Tu suscripción venció. Puedes ver tus datos, pero para cargar o cambiar algo tienes que pagar la suscripción.',
+    );
+    expect(app.textContent).not.toContain('No pudimos crear tu cuenta');
+    expect(app.textContent).not.toContain('suscripcion_vencida');
+  });
+
+  it('un error cualquiera sigue diciendo «No pudimos crear tu cuenta»', async () => {
+    h.rpc.mockResolvedValue({ data: null, error: { code: 'XX000', message: 'x', details: '', hint: '' } });
+    await escribirYEnviar();
+    expect(app.querySelector('[role="alert"]')!.textContent).toBe('No pudimos crear tu cuenta. Prueba de nuevo.');
+  });
+});

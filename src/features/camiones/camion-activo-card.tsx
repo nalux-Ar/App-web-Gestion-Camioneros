@@ -6,6 +6,7 @@ import { InlineError } from '@/components/shared/inline-error';
 import { SelectField } from '@/components/shared/select-field';
 import { useAuth } from '@/features/auth/use-auth';
 import { useMember } from '@/features/member/use-member';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
 import { useTenantId } from '@/features/member/use-tenant-id';
 import { useSubmitFeedback } from '@/lib/use-submit-feedback';
 import { cn } from '@/lib/utils';
@@ -48,6 +49,8 @@ export function CamionActivoCard() {
   const [ultimoPedido, setUltimoPedido] = useState<string | null>(null);
   const [anuncio, setAnuncio] = useState('');
   const tituloId = useId();
+  // Cuenta «solo para mirar»: no se puede elegir el camión (cambiarlo es escribir). Con 2 o más se muestra cuál es el activo, en una línea.
+  const soloLectura = useSoloLectura();
 
   const camiones = camionesQuery.data?.items;
   if (camiones === undefined) return null;
@@ -57,9 +60,11 @@ export function CamionActivoCard() {
 
   const { camion: activo } = resolverCamionActivo({ camiones, camionActivoId: member?.camionActivoId ?? null });
   const sinActivo = activo === null;
+  // Solo para mirar: la línea de lectura con el activo; si no hay uno elegido, no se lo pide (no se puede elegir).
+  if (soloLectura) return activo === null ? null : <TuCamion camion={activo} tituloId={tituloId} titulo="Camión activo" />;
 
   async function elegir(camionId: string) {
-    if (!user || pending || camionId === '' || camionId === activo?.id) return;
+    if (soloLectura || !user || pending || camionId === '' || camionId === activo?.id) return;
     setGuardando(camionId);
     setUltimoPedido(camionId);
     setAnuncio('');
@@ -127,13 +132,13 @@ export function CamionActivoCard() {
  * Scania R450"): sin la frase que explicaba para qué se usa, que con un solo camión no aporta nada. Si la marca y el modelo no
  * entran al lado en un celular angosto, siguen en el renglón de abajo en vez de salirse de la tarjeta.
  */
-function TuCamion({ camion, tituloId }: { camion: CamionDeLista; tituloId: string }) {
+function TuCamion({ camion, tituloId, titulo = 'Tu camión' }: { camion: CamionDeLista; tituloId: string; titulo?: string }) {
   const descripcion = descripcionCamion(camion);
   return (
     <Card role="region" aria-labelledby={tituloId} data-ayuda="camion">
       <CardContent className="flex flex-wrap items-baseline gap-x-2 gap-y-1 p-4">
         <CardTitle id={tituloId} className="text-base font-medium leading-normal tracking-normal after:content-[':']">
-          Tu camión
+          {titulo}
         </CardTitle>
         <p className="text-lg font-semibold tabular-nums">{formatearPatente(camion.patente)}</p>
         {descripcion ? <p className="min-w-0 break-words text-base text-muted-foreground">{descripcion}</p> : null}

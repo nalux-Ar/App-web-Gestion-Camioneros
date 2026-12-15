@@ -1,7 +1,7 @@
 /** Textos fijos del cobro. Español neutro, de «tú», palabras simples (el público es gente grande, con letra grande). */
 
 import { DIAS_DE_PRUEBA } from './suscripcion-config';
-import type { MiSuscripcion, Situacion } from './suscripcion-tipos';
+import { esCuentaSinPrueba, type MiSuscripcion, type Situacion } from './suscripcion-tipos';
 
 export const RUTA_SUSCRIPCION = '/suscripcion';
 export const RUTA_CUENTAS = '/cuentas';
@@ -40,8 +40,20 @@ export function textosAvisoGracia(estado: MiSuscripcion['estado'], diasDeGraciaR
 
 export const AVISO_SOLO_LECTURA = 'Elan quedó solo para mirar. Para volver a cargar datos, paga la suscripción.';
 
+/**
+ * Lo mismo, pero para la cuenta que nació sin prueba gratis porque su correo ya la había usado (migración 021, `sin_prueba`): en lugar
+ * de «Elan quedó solo para mirar…» (que suena a que algo venció), dice por qué. Va en el aviso de arriba y en la pantalla Suscripción.
+ */
+export const AVISO_SIN_PRUEBA = 'Ya usaste la prueba gratis con este correo. Para cargar datos tienes que pagar la suscripción.';
+
 /** La explicación corta que va donde se desactiva algo (botón «Nuevo…», «Guardar», «Eliminar»…). Lleva al pago. */
 export const NOTA_SOLO_PARA_MIRAR = 'Solo para mirar: paga la suscripción para cargar datos.';
+
+/** El panel que reemplaza a un formulario de carga con la cuenta «solo para mirar» (`SoloSiPuedeCargar`). */
+export const PANEL_SOLO_PARA_MIRAR_TITULO = 'Solo para mirar';
+export const PANEL_SOLO_PARA_MIRAR_TEXTO =
+  'Puedes ver tus datos, pero para cargar o cambiar algo tienes que pagar la suscripción.';
+export const BOTON_VOLVER_A_INICIO = 'Volver a Inicio';
 
 /** El mensaje del error `PT402` (guardado rechazado por la base porque la suscripción venció). Lo usa `mapDataError`. */
 export const MENSAJE_SUSCRIPCION_VENCIDA =
@@ -87,6 +99,8 @@ export function detalleDelEstado(s: MiSuscripcion): string {
       return `Venció el ${fechaEnEspanol(s.vence_el)}. ${resto}`;
     }
     case 'solo_lectura':
+      // Sin prueba: no «venció» nada (la fecha de la base es ficticia, de hace días): se dice por qué.
+      if (esCuentaSinPrueba(s)) return AVISO_SIN_PRUEBA;
       return `Venció el ${fechaEnEspanol(s.vence_el)}. Puedes ver tus datos, pero para cargar o cambiar algo tienes que pagar.`;
   }
 }

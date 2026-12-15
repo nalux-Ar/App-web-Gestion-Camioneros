@@ -7,6 +7,7 @@ import { VolverLink } from '@/components/shared/volver-link';
 import { AYUDA_GASTO_FORM } from '@/features/ayuda/ayuda-pantallas';
 import { useCamiones } from '@/features/camiones/use-camiones';
 import { estadoDesdeCliente } from '@/features/clientes/cliente-navegacion';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
 import { useViajeOpcion, useViajesRecientes } from '@/features/viajes/use-viajes';
 import { leerDesdeViaje, rutaDelViaje } from '@/features/viajes/viaje-navegacion';
 import { mapDataError } from '@/lib/data-errors';
@@ -63,7 +64,9 @@ export function GastoFormPage({ modo }: GastoFormPageProps) {
   // Lo mismo con los camiones (el bloque Combustible los necesita para el camión de la carga); `fresca`: igual que en el formulario.
   useCamiones({ enabled: !idInvalido, fresca: true });
 
-  const titulo = modo === 'nuevo' ? 'Nuevo gasto' : 'Editar gasto';
+  // Solo para mirar: la edición pasa a ser «Ver» (el formulario se muestra en modo lectura).
+  const soloLectura = useSoloLectura();
+  const titulo = modo === 'nuevo' ? 'Nuevo gasto' : soloLectura ? 'Ver gasto' : 'Editar gasto';
 
   let contenido;
   if (idInvalido) {

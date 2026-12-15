@@ -55,6 +55,7 @@ import { gastosKeys } from '@/features/gastos/gastos-keys';
 import { viajesKeys } from '@/features/viajes/viajes-keys';
 import { NETWORK_CAMION_ESTADO_ERROR_MESSAGE, NETWORK_SAVE_ERROR_MESSAGE, TIMEOUT_CAMION_ESTADO_ERROR_MESSAGE } from '@/lib/data-errors';
 import { queryClient } from '@/lib/query-client';
+import { SoloLecturaContext } from '@/features/suscripcion/solo-lectura';
 
 // ---------------------------------------------------------------------------
 // "Base de datos" falsa
@@ -148,6 +149,9 @@ function AuthHarness({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+// La cuenta «solo para mirar» (lo que calcula `SuscripcionProvider`): cada prueba lo fija antes de montar.
+let soloLectura = false;
+
 let root: Root;
 let container: HTMLElement;
 let errorSpy: ReturnType<typeof vi.spyOn>;
@@ -174,6 +178,7 @@ async function mount(entry: InitialEntry = LISTA_URL) {
         <AuthHarness>
           <MemberProvider>
             <MemoryRouter initialEntries={[entry]}>
+              <SoloLecturaContext.Provider value={soloLectura}>
               <RequireMember>
                 <Routes>
                   <Route path="/" element={<InicioPage />} />
@@ -184,6 +189,7 @@ async function mount(entry: InitialEntry = LISTA_URL) {
                   <Route path="/configuracion" element={<div id="destino-configuracion" />} />
                 </Routes>
               </RequireMember>
+              </SoloLecturaContext.Provider>
             </MemoryRouter>
           </MemberProvider>
         </AuthHarness>
@@ -232,6 +238,7 @@ const invalido = (key: readonly unknown[]) => invalidadas.some((k) => JSON.strin
 const T = 'tenant-a';
 
 beforeEach(() => {
+  soloLectura = false;
   h.calls.length = 0;
   ROL = 'admin';
   resetRoutes();
@@ -898,5 +905,44 @@ describe('tarjeta "Camiones" de Configuración', () => {
     await mount('/tarjeta');
     expect(bodyText()).not.toMatch(/activos?\./);
     expect(linkByText('Ver camiones')).toBeDefined();
+  });
+});
+
+/** Todo control del formulario (menos los enlaces) tiene que estar apagado: por sí mismo o por un `<fieldset disabled>` que lo envuelve. */
+const controlesVivos = () =>
+  [...document.querySelectorAll<HTMLElement>('form input, form select, form textarea, form button')].filter(
+    (el) => !el.matches(':disabled') && el.closest('fieldset[disabled]') === null,
+  );
+
+describe('camión: cuenta «solo para mirar» (modo lectura)', () => {
+  it('se abre como «Ver camión»: datos a la vista, todo apagado, sin Guardar ni «Ya no uso este camión», con una sola nota', async () => {
+    soloLectura = true;
+    await mount(editar(C_A));
+    expect(h1()).toBe('Ver camión');
+    expect(campo('patente').value).not.toBe('');
+    expect(controlesVivos()).toEqual([]);
+    expect(buttonByText('Guardar')).toBeUndefined();
+    expect(buttonByText('Ya no uso este camión')).toBeUndefined();
+    expect(buttonByText('Reactivar')).toBeUndefined();
+    expect(document.querySelectorAll('[data-solo-lectura-nota]')).toHaveLength(1);
+    expect(document.querySelector('[data-solo-lectura-campos]')!.className).toContain('min-w-0');
+    expect(linkByText('Volver')).toBeDefined();
+    expect(h.calls.filter((c) => c.ops.some((o) => ['update', 'insert', 'delete', 'rpc'].includes(o.m)))).toHaveLength(0);
+  });
+
+  it('mandar el formulario igual (Enter) no guarda nada', async () => {
+    soloLectura = true;
+    await mount(editar(C_A));
+    await act(async () => {
+      document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(h.calls.filter((c) => c.ops.some((o) => ['update', 'insert', 'delete'].includes(o.m)) || c.target.startsWith('rpc:'))).toHaveLength(0);
+  });
+
+  it('con la cuenta al día sigue como «Editar camión», con Guardar', async () => {
+    await mount(editar(C_A));
+    expect(h1()).toBe('Editar camión');
+    expect(buttonByText('Guardar camión')).toBeDefined();
   });
 });

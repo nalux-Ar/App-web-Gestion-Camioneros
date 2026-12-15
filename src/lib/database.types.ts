@@ -634,10 +634,16 @@ export type Database = {
           fin_prueba: string
           pagado_hasta: string | null
           puede_escribir: boolean
+          // Migración 021: true = la cuenta nació sin prueba gratis (su correo ya la había usado). Va al final de la fila.
+          sin_prueba: boolean
           situacion: "prueba" | "al_dia" | "gracia" | "solo_lectura"
           vence_el: string
         }[]
       }
+      // Migración 021 (escrita a mano hasta regenerar los tipos): borra la cuenta de quien llama. Errores (`error.code`): 28000 sin
+      // sesión, 22023 palabra distinta de BORRAR, PT403 sin contraseña escrita hace menos de 5 minutos, PT409 la cuenta tiene otros
+      // usuarios, PT500 falló y no se borró nada.
+      borrar_mi_cuenta: { Args: { p_confirmacion: string }; Returns: undefined }
       soy_admin_elan: { Args: never; Returns: boolean }
       resumen_combustible: {
         Args: { p_camion_id?: string; p_desde: string; p_hasta: string }

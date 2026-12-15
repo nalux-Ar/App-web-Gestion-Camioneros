@@ -224,3 +224,31 @@ describe('Configuración: «Cerrar sesión» en la tarjeta «Tu cuenta»', () =>
     expect(signOut).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Configuración: la tarjeta «Borrar mi cuenta» (zona de peligro)', () => {
+  const tarjetas = () => [...document.querySelectorAll('[data-slot="card"]')];
+  const titulos = () => tarjetas().map((c) => c.querySelector('[data-slot="card-title"]')?.textContent);
+
+  it('es la ÚLTIMA tarjeta, después de «Privacidad y términos»', async () => {
+    await montar();
+    const t = titulos();
+    expect(t.at(-1)).toBe('Borrar mi cuenta');
+    expect(t.at(-2)).toBe('Privacidad y términos');
+  });
+
+  it('lleva a /configuracion/borrar-cuenta y no cierra ni borra nada por sí sola', async () => {
+    await montar();
+    const tarjeta = tarjetas().at(-1)!;
+    const enlace = tarjeta.querySelector('a')!;
+    expect(enlace.getAttribute('href')).toBe('/configuracion/borrar-cuenta');
+    expect(enlace.textContent?.trim()).toBe('Borrar mi cuenta');
+    expect(tarjeta.className).toContain('border-destructive');
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it('«Borrar mi cuenta» y «Cerrar sesión» son cosas distintas: cada una en su tarjeta', async () => {
+    await montar();
+    expect(botones(tarjetaCuenta()).some((b) => b.textContent?.includes('Borrar'))).toBe(false);
+    expect(tarjetas().at(-1)!.textContent).not.toContain('Cerrar sesión');
+  });
+});

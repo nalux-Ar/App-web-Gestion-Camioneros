@@ -379,3 +379,31 @@ describe('borradores y «Cerrar sesión»', () => {
     expect(borradores()).toEqual([]);
   });
 });
+
+// «Borrar mi cuenta» vuelve a pedir la contraseña con `signInWithPassword`: Auth emite un SIGNED_IN de la MISMA persona con un token
+// nuevo (y, con la pantalla de borrar abierta, también la sesión nueva llega a `AuthProvider`). Eso NO es entrar con otra cuenta:
+// no se borran sus borradores, no se vacía la caché de datos y la sesión pasa a ser la nueva sin desmontar nada.
+describe('reautenticar (SIGNED_IN de la misma persona con un token nuevo)', () => {
+  it('no borra sus borradores, no vacía la caché de datos y la sesión se renueva; lo ajeno sí se va como siempre', async () => {
+    await montar();
+    sembrar();
+    queryClient.setQueryData(['tenant', 'cuenta-a', 'gastos'], [{ id: 'g1' }]);
+    const antes = capturado.auth!.session;
+    await emitir('SIGNED_IN', { access_token: 'token-nuevo', user: { id: YO, email: 'persona@correo.test' } });
+    expect(borradores()).toEqual([MIO]);
+    expect(queryClient.getQueryData(['tenant', 'cuenta-a', 'gastos'])).toEqual([{ id: 'g1' }]);
+    expect(capturado.auth!.session).not.toBe(antes);
+    expect((capturado.auth!.session as { access_token: string }).access_token).toBe('token-nuevo');
+    expect(capturado.auth!.status).toBe('ready');
+  });
+
+  it('y el SIGNED_OUT que sigue al borrar la cuenta SÍ limpia todo (borradores y caché)', async () => {
+    await montar();
+    sembrar();
+    queryClient.setQueryData(['tenant', 'cuenta-a', 'gastos'], [{ id: 'g1' }]);
+    await emitir('SIGNED_IN', { access_token: 'token-nuevo', user: { id: YO, email: 'persona@correo.test' } });
+    await emitir('SIGNED_OUT', null);
+    expect(borradores()).toEqual([]);
+    expect(queryClient.getQueryData(['tenant', 'cuenta-a', 'gastos'])).toBeUndefined();
+  });
+});

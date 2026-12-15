@@ -49,6 +49,7 @@ import { Header } from '@/features/layout/header';
 import { InicioPage } from '@/features/home/inicio-page';
 import { ConfiguracionPage } from '@/features/configuracion/configuracion-page';
 import { queryClient } from '@/lib/query-client';
+import { SoloLecturaContext } from '@/features/suscripcion/solo-lectura';
 
 // ---------------------------------------------------------------------------
 // "Base de datos" falsa
@@ -134,6 +135,9 @@ function AuthHarness({ initialUser, children }: { initialUser: string; children:
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+// La cuenta «solo para mirar» (lo que calcula `SuscripcionProvider` con la suscripción): cada prueba lo fija antes de montar.
+let soloLectura = false;
+
 function Tree({ initialUser }: { initialUser: string }) {
   const [showConfig, setShowConfig] = useState(true);
   ctl.setShowConfig = setShowConfig;
@@ -142,12 +146,14 @@ function Tree({ initialUser }: { initialUser: string }) {
       <AuthHarness initialUser={initialUser}>
         <MemberProvider>
           <MemoryRouter>
-            <RequireMember>
-              <Header />
-              <InicioPage />
-              {showConfig ? <ConfiguracionPage /> : null}
-              <Probe />
-            </RequireMember>
+            <SoloLecturaContext.Provider value={soloLectura}>
+              <RequireMember>
+                <Header />
+                <InicioPage />
+                {showConfig ? <ConfiguracionPage /> : null}
+                <Probe />
+              </RequireMember>
+            </SoloLecturaContext.Provider>
           </MemoryRouter>
         </MemberProvider>
       </AuthHarness>
@@ -202,6 +208,7 @@ const NO_EDITABLE = 'No pudimos cambiar el nombre. Solo el administrador de la c
 
 beforeEach(() => {
   resetDb();
+  soloLectura = false;
   h.calls.length = 0;
   h.state.responder = null;
   probe.ctx = null;
@@ -220,6 +227,40 @@ afterEach(async () => {
   // Ningún test debe haber disparado errores de React (act, setState sobre desmontado, keys, etc.).
   expect(errorSpy.mock.calls.map((c: unknown[]) => String(c[0]))).toEqual([]);
   errorSpy.mockRestore();
+});
+
+describe('tarjeta Nombre: cuenta «solo para mirar»', () => {
+  it('el campo queda de solo lectura, «Guardar» apagado, con la nota; escribir y mandar el formulario no guarda nada', async () => {
+    soloLectura = true;
+    installResponder(() => ok([]));
+    await mount('user-a');
+
+    const el = input();
+    expect(el.value).toBe('Transportes A');
+    expect(el.readOnly).toBe(true);
+    expect(el.getAttribute('aria-readonly')).toBe('true');
+    expect(guardar()!.disabled).toBe(true);
+    const tarjeta = el.closest('[data-slot="card"]') ?? el.closest('form')!.parentElement!;
+    expect(tarjeta.querySelectorAll('[data-solo-lectura-nota]')).toHaveLength(1);
+    expect(tarjeta.textContent).toContain('Solo para mirar: paga la suscripción para cargar datos.');
+
+    await typeInto(el, 'Otro nombre');
+    expect(guardar()!.disabled).toBe(true);
+    await act(async () => {
+      el.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('con la cuenta al día sigue como siempre (editable, sin nota)', async () => {
+    installResponder(() => ok([]));
+    await mount('user-a');
+    expect(input().readOnly).toBe(false);
+    expect(document.querySelector('[data-solo-lectura-nota]')).toBeNull();
+    await typeInto(input(), 'Otro nombre');
+    expect(guardar()!.disabled).toBe(false);
+  });
 });
 
 describe('tarjeta Nombre: estructura y accesibilidad', () => {

@@ -130,7 +130,9 @@ export const POLITICA_DE_PRIVACIDAD: Documento = {
           tipo: 'ul',
           items: [
             'Mientras tu cuenta exista.',
-            'Si pides borrar tu cuenta, borramos tus datos dentro de los 10 días hábiles.',
+            'Puedes borrar tu cuenta cuando quieras desde Configuración → «Borrar mi cuenta»: tus datos se borran en el momento.',
+            'Para que la prueba gratis se use una sola vez por correo, guardamos una huella de tu correo: un código que no permite saber cuál es. Esa huella queda guardada aunque borres la cuenta.',
+            'Los registros de los pagos se conservan.',
             'Los reportes de problemas se conservan aunque borres la cuenta, sin quedar unidos a ella.',
           ],
         },
@@ -143,6 +145,11 @@ export const POLITICA_DE_PRIVACIDAD: Documento = {
           tipo: 'p',
           texto:
             'Puedes pedir **ver, corregir, actualizar o borrar** tus datos, o una **copia** de todo lo que cargaste, escribiendo a {CORREO}. Te respondemos dentro de los 10 días corridos (para ver tus datos) o 5 días hábiles (para corregirlos o borrarlos), como dice la ley.',
+        },
+        {
+          tipo: 'p',
+          texto:
+            'Para **borrar tu cuenta** no hace falta que nos escribas: también puedes hacerlo tú, desde Configuración → «Borrar mi cuenta». Se borra en el momento y no se puede deshacer. Antes de borrarla, cancela la suscripción: borrar la cuenta no frena el cobro de Mercado Pago.',
         },
         {
           tipo: 'p',
@@ -197,7 +204,8 @@ export const TERMINOS_DE_USO: Documento = {
         {
           tipo: 'ul',
           items: [
-            'Al crear tu cuenta tienes **30 días de prueba gratis**, sin dar tarjeta.',
+            'Al crear tu cuenta tienes **30 días de prueba gratis**, sin dar tarjeta. La prueba gratis es **una sola vez por correo**.',
+            'Si borras tu cuenta y vuelves a crear otra con el mismo correo, no tendrás otra prueba gratis.',
             'Después, Elan se paga **por mes**. El precio está en la pantalla «Suscripción».',
             'Se paga con **Mercado Pago**. Cada pago suma un mes.',
             'Si se vence tu mes, tienes **7 días más** para pagar. Pasados esos días, Elan queda **solo para mirar**: puedes ver y consultar tus datos, pero no cargar ni cambiar nada hasta que pagues.',
@@ -223,7 +231,7 @@ export const TERMINOS_DE_USO: Documento = {
         {
           tipo: 'p',
           texto:
-            'Puedes dar de baja la suscripción **cuando quieras**, con el **«Botón de baja»**, sin dar motivos y sin costo. Te mandamos un código de tu pedido dentro de las 24 horas. Si pagas con débito automático de Mercado Pago, lo cancelamos; también puedes cancelarlo tú desde Mercado Pago.',
+            'Puedes dar de baja la suscripción **cuando quieras**, con el **«Botón de baja»**, sin dar motivos y sin costo. Te mandamos un código de tu pedido dentro de las 24 horas. Si pagas con débito automático de Mercado Pago, lo cancelamos; también puedes cancelarlo tú desde Mercado Pago. Si borras tu cuenta, cancela antes la suscripción: borrar la cuenta no frena el cobro de Mercado Pago.',
         },
       ],
     },

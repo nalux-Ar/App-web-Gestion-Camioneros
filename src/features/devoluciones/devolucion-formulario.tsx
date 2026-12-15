@@ -5,7 +5,8 @@ import { ChoiceGroup } from '@/components/shared/choice-group';
 import { ConfirmDelete } from '@/components/shared/confirm-delete';
 import { SelectField, type SelectGroup } from '@/components/shared/select-field';
 import { SubmitBar } from '@/components/shared/submit-bar';
-import { NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
+import { CamposSoloParaVer, NotaSoloLectura } from '@/features/suscripcion/solo-lectura-ui';
 import { TextareaField } from '@/components/shared/textarea-field';
 import type { DesdeCliente } from '@/features/clientes/cliente-navegacion';
 import type { ClienteOpcion } from '@/features/clientes/cliente-nombre';
@@ -105,6 +106,9 @@ export function DevolucionFormulario({
   const navigate = useNavigate();
   const tenantId = useTenantId();
   const editando = devolucion !== undefined;
+  // Cuenta «solo para mirar» y una devolución ya cargada: esta pantalla es la única forma de VERLA. Modo lectura: todo apagado, sin «Guardar»
+  // ni «Eliminar». El alta nunca llega acá en solo lectura (el router la reemplaza por un panel).
+  const soloVer = useSoloLectura() && editando;
 
   const [values, setValues] = useState<DevolucionFormValues>(() =>
     devolucion ? valuesFromDevolucion(devolucion) : emptyDevolucionValues(),
@@ -178,6 +182,7 @@ export function DevolucionFormulario({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (soloVer) return; // solo para mirar: nada se envía
 
     const validation = validateDevolucionForm(values, { clientes });
     if (!validation.ok) {
@@ -229,6 +234,7 @@ export function DevolucionFormulario({
       <form onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-5">
         {/* Con la cuenta «solo para mirar» «Guardar» queda desactivado: esto explica por qué, arriba, donde se ve sin bajar. */}
         <NotaSoloLectura />
+        <CamposSoloParaVer activo={soloVer}>
         <ChoiceGroup
           id="devolucion-motivo"
           legend="Motivo"
@@ -274,11 +280,14 @@ export function DevolucionFormulario({
           }
           error={errors.descripcion}
         />
+        </CamposSoloParaVer>
 
-        <SubmitBar pending={pending} lento={lento} error={error} retryable={retryable} label="Guardar devolución" disabled={sinClientes} />
+        {soloVer ? null : (
+          <SubmitBar pending={pending} lento={lento} error={error} retryable={retryable} label="Guardar devolución" disabled={sinClientes} />
+        )}
       </form>
 
-      {devolucion ? (
+      {devolucion && !soloVer ? (
         <div className="border-t border-border pt-6">
           <ConfirmDelete
             label="Eliminar devolución"

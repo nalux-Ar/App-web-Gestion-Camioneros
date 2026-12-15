@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { VolverLink } from '@/components/shared/volver-link';
 import { AYUDA_CAMION_FORM } from '@/features/ayuda/ayuda-pantallas';
 import { useMember } from '@/features/member/use-member';
+import { useSoloLectura } from '@/features/suscripcion/solo-lectura';
 import { mapDataError } from '@/lib/data-errors';
 import { useScrollToTopOnMount } from '@/lib/use-scroll-to-top';
 import { isUuid } from '@/lib/uuid';
@@ -40,7 +41,9 @@ export function CamionFormPage({ modo }: CamionFormPageProps) {
   const camiones = useCamiones({ enabled: esAdmin && !idInvalido });
   const camion = useCamionParaEditar(esAdmin ? id : null);
 
-  const titulo = modo === 'nuevo' ? 'Nuevo camión' : 'Editar camión';
+  // Solo para mirar: la edición pasa a ser «Ver» (el formulario se muestra en modo lectura).
+  const soloLectura = useSoloLectura();
+  const titulo = modo === 'nuevo' ? 'Nuevo camión' : soloLectura ? 'Ver camión' : 'Editar camión';
 
   let contenido;
   if (!esAdmin) {

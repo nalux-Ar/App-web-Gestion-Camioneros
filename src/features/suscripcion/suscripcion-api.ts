@@ -29,7 +29,9 @@ export async function leerMiSuscripcion(signal?: AbortSignal): Promise<MiSuscrip
   const llamada = supabase.rpc('mi_suscripcion');
   const filas = unwrap(await (signal ? llamada.abortSignal(signal) : llamada));
   const fila: unknown = Array.isArray(filas) ? filas[0] : null;
-  return esFilaDeSuscripcion(fila) ? fila : null;
+  if (!esFilaDeSuscripcion(fila)) return null;
+  // `sin_prueba` llegó con la migración 021: una base que todavía no la tiene no manda la columna, y eso es «tiene prueba» (false).
+  return { ...fila, sin_prueba: fila.sin_prueba === true };
 }
 
 /** ¿Es la dueña de la plataforma? Cualquier cosa que no sea `true` es que no. */

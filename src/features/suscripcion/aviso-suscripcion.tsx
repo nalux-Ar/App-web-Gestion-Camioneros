@@ -2,7 +2,9 @@ import { Link, useLocation } from 'react-router';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { esCuentaSinPrueba } from './suscripcion-tipos';
 import {
+  AVISO_SIN_PRUEBA,
   AVISO_SOLO_LECTURA,
   BOTON_PAGAR,
   ENLACE_VER_SUSCRIPCION,
@@ -43,7 +45,7 @@ export function AvisoSuscripcion() {
       break;
     }
     case 'solo_lectura':
-      texto = AVISO_SOLO_LECTURA;
+      texto = esCuentaSinPrueba(suscripcion) ? AVISO_SIN_PRUEBA : AVISO_SOLO_LECTURA;
       accion = 'pagar';
       break;
     default:
