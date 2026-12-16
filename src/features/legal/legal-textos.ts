@@ -1,20 +1,14 @@
 /**
- * Los textos legales de Elan (versión aprobada), como DATOS: secciones con título y bloques (párrafos, listas, enlaces).
+ * Los textos legales de Elan (versión aprobada), como DATOS: secciones con título y bloques (párrafos y listas).
  *
  * Marcadores que se reemplazan al dibujar (`rellenar` en `legal-relleno.ts`): `{RESPONSABLE}` y `{CORREO}` (de `legal-config.ts`);
  * `**así**` es negrita. Ninguno lleva datos reales: quién responde y el correo salen de variables de entorno.
  */
 
 /** Fecha de la última actualización de la política y de los términos. */
-export const FECHA_LEGAL = '14 de diciembre de 2026';
+export const FECHA_LEGAL = '16 de diciembre de 2026';
 
-export const URL_DEFENSA_DEL_CONSUMIDOR = 'https://www.argentina.gob.ar/produccion/defensadelconsumidor/formulario';
-
-export type Bloque =
-  | { tipo: 'p'; texto: string }
-  | { tipo: 'ul'; items: readonly string[] }
-  /** Un enlace EXTERNO (se abre en otra pestaña): `texto` va antes, y el enlace muestra la dirección. */
-  | { tipo: 'enlace'; texto: string; href: string };
+export type Bloque = { tipo: 'p'; texto: string } | { tipo: 'ul'; items: readonly string[] };
 
 export interface Seccion {
   titulo: string;
@@ -63,6 +57,12 @@ export const POLITICA_DE_PRIVACIDAD: Documento = {
           tipo: 'p',
           texto: '**No vendemos ni compartimos tus datos con nadie para publicidad. Elan no tiene publicidad ni herramientas de seguimiento.**',
         },
+        // Sin nombrar a nadie (pedido de la responsable, 2026-12-16): no se dice con qué está hecha la app.
+        {
+          tipo: 'p',
+          texto:
+            'Para guardar los datos y enviar los correos usamos servicios de otras empresas, que los procesan solo para que Elan funcione. Sus servidores pueden estar fuera de Argentina: **al usar Elan aceptas que tus datos se guarden ahí**.',
+        },
       ],
     },
     {
@@ -72,26 +72,6 @@ export const POLITICA_DE_PRIVACIDAD: Documento = {
           tipo: 'p',
           texto:
             'Los datos de tus clientes los cargas tú. Tú eres responsable de tenerlos con permiso y de usarlos bien. Nosotros solo los guardamos para que tú los veas y no los usamos para nada más.',
-        },
-      ],
-    },
-    {
-      titulo: 'Quién más los procesa (proveedores)',
-      bloques: [
-        { tipo: 'p', texto: 'Para funcionar, Elan usa estos servicios:' },
-        {
-          tipo: 'ul',
-          items: [
-            '**Supabase:** guarda la base de datos y las cuentas, en servidores de Amazon Web Services en San Pablo, Brasil.',
-            '**Vercel:** sirve la página de Elan, desde servidores en varios países.',
-            '**Google (Gmail):** envía los correos de la cuenta.',
-            '**Mercado Pago:** cobra la suscripción. Lo que le das a Mercado Pago queda bajo su propia política de privacidad.',
-          ],
-        },
-        {
-          tipo: 'p',
-          texto:
-            'Como algunos de esos servidores están fuera de Argentina, **al usar Elan aceptas que tus datos se guarden y procesen en esos países**, que pueden no tener leyes de protección de datos iguales a las argentinas.',
         },
       ],
     },
@@ -119,7 +99,7 @@ export const POLITICA_DE_PRIVACIDAD: Documento = {
         {
           tipo: 'p',
           texto:
-            'Lo que escribes en el buscador de Clientes queda en la dirección de la página. Por eso puede quedar en el historial de tu navegador y en los registros técnicos de Vercel.',
+            'Lo que escribes en el buscador de Clientes queda en la dirección de la página. Por eso puede quedar en el historial de tu navegador y en nuestros registros técnicos.',
         },
       ],
     },
@@ -208,20 +188,11 @@ export const TERMINOS_DE_USO: Documento = {
             'Si borras tu cuenta y vuelves a crear otra con el mismo correo, no tendrás otra prueba gratis.',
             'Después, Elan se paga **por mes**. El precio está en la pantalla «Suscripción».',
             'Se paga con **Mercado Pago**. Cada pago suma un mes.',
+            '**Una vez pagada la suscripción, no se devuelve el dinero.** Para eso está la prueba gratis de 30 días: úsala para ver si Elan te sirve antes de pagar.',
             'Si se vence tu mes, tienes **7 días más** para pagar. Pasados esos días, Elan queda **solo para mirar**: puedes ver y consultar tus datos, pero no cargar ni cambiar nada hasta que pagues.',
             '**No borramos tus datos por falta de pago.** Si quieres que los borremos, pídelo.',
             'Si cambia el precio, te avisamos en la app al menos 30 días antes. El precio nuevo se aplica desde el mes siguiente a ese aviso.',
           ],
-        },
-      ],
-    },
-    {
-      titulo: 'Arrepentimiento (devolución)',
-      bloques: [
-        {
-          tipo: 'p',
-          texto:
-            'Puedes arrepentirte de la contratación **dentro de los 10 días corridos** desde que pagaste, sin dar motivos, con el **«Botón de arrepentimiento»**. Te devolvemos lo que pagaste por el mismo medio de pago.',
         },
       ],
     },
@@ -231,7 +202,7 @@ export const TERMINOS_DE_USO: Documento = {
         {
           tipo: 'p',
           texto:
-            'Puedes dar de baja la suscripción **cuando quieras**, con el **«Botón de baja»**, sin dar motivos y sin costo. Te mandamos un código de tu pedido dentro de las 24 horas. Si pagas con débito automático de Mercado Pago, lo cancelamos; también puedes cancelarlo tú desde Mercado Pago. Si borras tu cuenta, cancela antes la suscripción: borrar la cuenta no frena el cobro de Mercado Pago.',
+            'Puedes dar de baja la suscripción **cuando quieras**, con el **«Botón de baja»**, sin dar motivos y sin costo. Te mandamos un código de tu pedido dentro de las 24 horas. Lo que ya pagaste no se devuelve: puedes seguir usando Elan hasta que termine el tiempo pagado. Si pagas con débito automático de Mercado Pago, lo cancelamos; también puedes cancelarlo tú desde Mercado Pago. Si borras tu cuenta, cancela antes la suscripción: borrar la cuenta no frena el cobro de Mercado Pago.',
         },
       ],
     },
@@ -269,18 +240,16 @@ export const TERMINOS_DE_USO: Documento = {
           texto:
             'Se aplican las leyes de la República Argentina, incluida la Ley 24.240 de Defensa del Consumidor. Puedes reclamar ante {CORREO} o ante el organismo de defensa del consumidor que te corresponda.',
         },
-        {
-          tipo: 'enlace',
-          texto: 'Defensa de las y los consumidores. Para reclamos ingrese aquí →',
-          href: URL_DEFENSA_DEL_CONSUMIDOR,
-        },
       ],
     },
   ],
 };
 
-/** Los dos botones de la ley: lo que cada uno dice y manda (el asunto del correo y el título de la pantalla). */
-export type TipoDePedido = 'arrepentimiento' | 'baja';
+/**
+ * Los pedidos por correo: lo que cada uno dice y manda (el asunto del correo y el título de la pantalla). Hoy solo la baja: el
+ * «Botón de arrepentimiento» se sacó por decisión de la responsable (2026-12-16): no hay devoluciones, para eso está la prueba gratis.
+ */
+export type TipoDePedido = 'baja';
 
 export interface TextosDelPedido {
   titulo: string;
@@ -290,19 +259,12 @@ export interface TextosDelPedido {
 }
 
 export const PEDIDOS: Record<TipoDePedido, TextosDelPedido> = {
-  arrepentimiento: {
-    titulo: 'Botón de arrepentimiento',
-    asunto: 'Botón de arrepentimiento',
-    explicacion: [
-      'Si te arrepentiste de contratar Elan, puedes pedir la devolución dentro de los 10 días corridos de haber pagado. No tienes que dar motivos.',
-      'Te devolvemos lo que pagaste por el mismo medio de pago.',
-    ],
-  },
   baja: {
     titulo: 'Botón de baja',
     asunto: 'Botón de baja',
     explicacion: [
       'Puedes dar de baja tu suscripción cuando quieras, sin costo y sin dar motivos.',
+      'Lo que ya pagaste no se devuelve: puedes seguir usando Elan hasta que termine el tiempo pagado.',
       'Si pagas con débito automático de Mercado Pago, también puedes cancelarlo tú desde Mercado Pago.',
     ],
   },

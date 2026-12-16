@@ -3,12 +3,13 @@ import { OfflineBanner } from '@/components/shared/offline-banner';
 import { PageHeader } from '@/components/shared/page-header';
 import { AYUDA_SUSCRIPCION } from '@/features/ayuda/ayuda-pantallas';
 import { FilaDeEnlacesLegales } from '@/features/legal/enlaces-legales';
-import { ENLACES_ARREPENTIMIENTO, ENLACES_BAJA, ENLACES_TERMINOS } from '@/features/legal/legal-rutas';
+import { ENLACES_BAJA, ENLACES_TERMINOS } from '@/features/legal/legal-rutas';
 import { formatMoney } from '@/lib/numbers';
 import { useScrollToTopOnMount } from '@/lib/use-scroll-to-top';
 import { BotonPagar } from './boton-pagar';
 import { leerSuscripcionConfig } from './suscripcion-config';
 import {
+  AVISO_SIN_DEVOLUCION,
   ESTADO_DESCONOCIDO,
   ESTADO_EN_PALABRAS,
   PASOS_PARA_PAGAR,
@@ -64,11 +65,9 @@ export function SuscripcionPage() {
               </li>
             ))}
           </ol>
-          {/* Antes y después de pagar: las reglas, el arrepentimiento y la baja (de lectura: nunca se desactivan). */}
-          <FilaDeEnlacesLegales
-            etiqueta="Términos, arrepentimiento y baja"
-            enlaces={[ENLACES_TERMINOS, ENLACES_ARREPENTIMIENTO, ENLACES_BAJA]}
-          />
+          <p className="text-base font-medium [overflow-wrap:anywhere]">{AVISO_SIN_DEVOLUCION}</p>
+          {/* Antes y después de pagar: las reglas y la baja (de lectura: nunca se desactivan). */}
+          <FilaDeEnlacesLegales etiqueta="Términos y baja" enlaces={[ENLACES_TERMINOS, ENLACES_BAJA]} />
         </CardContent>
       </Card>
 

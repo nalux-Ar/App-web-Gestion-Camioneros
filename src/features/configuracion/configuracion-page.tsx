@@ -299,7 +299,7 @@ export function ConfiguracionPage() {
         <ReportarCard />
       ) : null}
 
-      {/* Privacidad, términos y los botones de arrepentimiento y baja (de lectura: no se desactivan con la cuenta «solo para mirar»). */}
+      {/* Privacidad, términos y el botón de baja (de lectura: no se desactivan con la cuenta «solo para mirar»). */}
       <TarjetaLegal />
 
       {/* La zona de peligro, al final. De lectura: siempre disponible, también con la cuenta «solo para mirar». */}

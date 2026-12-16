@@ -151,7 +151,7 @@ export function LoginPage() {
           </CardFooter>
         </form>
       </Card>
-    {/* Privacidad, términos y los botones de arrepentimiento y baja: a la vista en la primera pantalla, sin entrar (lo exige la ley). */}
+    {/* Privacidad, términos y el botón de baja: a la vista en la primera pantalla, sin entrar. */}
     <FilaDeEnlacesLegales etiqueta="Información legal" className="mt-4" />
     </>
   );

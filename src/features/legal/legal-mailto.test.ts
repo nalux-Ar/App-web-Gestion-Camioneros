@@ -12,10 +12,10 @@ function partes(mailto: string) {
 }
 
 describe('armarMailto', () => {
-  it('arrepentimiento, sin sesión: el correo de la cuenta queda para completar', () => {
-    const { direccion, asunto, cuerpo } = partes(armarMailto('arrepentimiento', CORREO));
+  it('baja, sin sesión: el correo de la cuenta queda para completar', () => {
+    const { direccion, asunto, cuerpo } = partes(armarMailto('baja', CORREO));
     expect(direccion).toBe(CORREO);
-    expect(asunto).toBe('Botón de arrepentimiento');
+    expect(asunto).toBe('Botón de baja');
     expect(cuerpo).toBe('Correo de mi cuenta en Elan:\r\nNombre:\r\nMotivo (opcional):\r\n');
   });
 

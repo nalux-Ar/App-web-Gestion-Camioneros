@@ -111,6 +111,9 @@ export const PASOS_PARA_PAGAR = [
   'Cuando veamos tu pago, activamos tu mes.',
 ] as const;
 export const TITULO_PASOS = 'Cómo pagar';
+/** Al lado del botón de pago, ANTES de pagar: no hay devoluciones (decisión de la responsable, 2026-12-16). */
+export const AVISO_SIN_DEVOLUCION =
+  'Una vez pagada la suscripción, no se devuelve el dinero. Para eso está la prueba gratis de 30 días: para que veas si Elan te sirve antes de pagar.';
 
 // --- Panel de la dueña ---
 export const TARJETA_CUENTAS_TITULO = 'Cuentas';

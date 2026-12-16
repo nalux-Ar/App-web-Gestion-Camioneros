@@ -51,7 +51,7 @@ async function until(condition: () => boolean, ms = 15_000) {
   while (!condition() && Date.now() < limit) await settle(1);
 }
 
-async function abrir(ruta: string, conSesion: boolean, entradas: string[] = [ruta]) {
+async function abrir(ruta: string, conSesion: boolean, entradas: string[] = [ruta], listo: () => boolean = () => h1() !== '') {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -65,7 +65,7 @@ async function abrir(ruta: string, conSesion: boolean, entradas: string[] = [rut
       </Auth>,
     );
   });
-  await until(() => h1() !== '');
+  await until(listo);
 }
 
 function configurar(responsable: string, correo: string) {
@@ -90,11 +90,10 @@ afterEach(async () => {
 const RUTAS: Array<[string, string]> = [
   ['/privacidad', 'Política de privacidad'],
   ['/terminos', 'Términos de uso'],
-  ['/arrepentimiento', 'Botón de arrepentimiento'],
   ['/baja', 'Botón de baja'],
 ];
 
-describe('las cuatro rutas legales abren con y sin sesión (y no redirigen)', () => {
+describe('las tres rutas legales abren con y sin sesión (y no redirigen)', () => {
   for (const conSesion of [false, true]) {
     it.each(RUTAS)(`${conSesion ? 'con' : 'sin'} sesión: %s`, async (ruta, titulo) => {
       configurar(RESPONSABLE, CORREO);
@@ -114,7 +113,7 @@ describe('Política de privacidad y Términos', () => {
     await abrir('/privacidad', false);
     expect(texto()).toContain(`Elan es un servicio de ${RESPONSABLE}.`);
     expect(texto()).toContain(CORREO);
-    expect(texto()).toContain('Última actualización: 14 de diciembre de 2026');
+    expect(texto()).toContain('Última actualización: 16 de diciembre de 2026');
     expect(texto()).not.toMatch(/\{(RESPONSABLE|CORREO)\}/);
     expect(texto()).not.toContain('**');
   });
@@ -127,19 +126,22 @@ describe('Política de privacidad y Términos', () => {
     expect(texto()).not.toMatch(/\{(RESPONSABLE|CORREO)\}/);
   });
 
-  it('Términos: el enlace de Defensa del Consumidor es externo, en otra pestaña y con noopener noreferrer', async () => {
+  it.each(['/privacidad', '/terminos'])('%s no lleva ningún enlace a otro sitio', async (ruta) => {
     configurar(RESPONSABLE, CORREO);
-    await abrir('/terminos', false);
-    expect(texto()).toContain(`Puedes reclamar ante ${CORREO}`);
-    const externo = [...container.querySelectorAll('a')].find((a) => a.getAttribute('href')?.startsWith('https://www.argentina.gob.ar/'))!;
-    expect(externo.getAttribute('target')).toBe('_blank');
-    expect(externo.getAttribute('rel')).toBe('noopener noreferrer');
+    await abrir(ruta, false);
+    expect([...container.querySelectorAll('a')].filter((a) => /^https?:/.test(a.getAttribute('href') ?? ''))).toEqual([]);
+  });
+
+  it('la dirección vieja «/arrepentimiento» ya no abre ninguna pantalla legal: sin sesión lleva a Ingresar', async () => {
+    configurar(RESPONSABLE, CORREO);
+    await abrir('/arrepentimiento', false, ['/arrepentimiento'], () => pathname() === '/ingresar');
+    expect(pathname()).toBe('/ingresar');
+    expect(texto()).not.toMatch(/arrepentimiento/i);
   });
 });
 
-describe('«Botón de arrepentimiento» y «Botón de baja»', () => {
+describe('«Botón de baja»', () => {
   it.each([
-    ['/arrepentimiento', 'Bot%C3%B3n%20de%20arrepentimiento'],
     ['/baja', 'Bot%C3%B3n%20de%20baja'],
   ])('%s con correo y sin sesión: mailto al correo con asunto y cuerpo codificados', async (ruta, asuntoCodificado) => {
     configurar(RESPONSABLE, CORREO);
@@ -164,7 +166,7 @@ describe('«Botón de arrepentimiento» y «Botón de baja»', () => {
     expect(decodeURIComponent(enviar.getAttribute('href')!.split('&body=')[1]!)).toContain('Correo de mi cuenta en Elan: cuenta@ejemplo.com');
   });
 
-  it.each(['/arrepentimiento', '/baja'])('%s sin correo: el botón queda desactivado y lo dice (no hay mailto)', async (ruta) => {
+  it.each(['/baja'])('%s sin correo: el botón queda desactivado y lo dice (no hay mailto)', async (ruta) => {
     configurar(RESPONSABLE, '');
     await abrir(ruta, false);
     const enviar = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Enviar pedido por correo'))!;
@@ -193,11 +195,11 @@ describe('«Botón de arrepentimiento» y «Botón de baja»', () => {
   ])('«Copiar correo» cuando %s: no se rompe y dice «No se pudo copiar. Escríbelo a mano.»', async (_, clipboard) => {
     configurar(RESPONSABLE, CORREO);
     Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
-    await abrir('/arrepentimiento', false);
+    await abrir('/baja', false);
     const copiar = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Copiar correo'))!;
     await act(async () => copiar.click());
     expect(texto()).toContain('No se pudo copiar. Escríbelo a mano.');
-    expect(h1()).toBe('Botón de arrepentimiento');
+    expect(h1()).toBe('Botón de baja');
   });
 });
 

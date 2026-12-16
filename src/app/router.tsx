@@ -9,7 +9,6 @@ import { RecoveryGuard, RequireAuth, RequireGuest, RequireMember, RequireNoMembe
 import {
   CamionesPage,
   CamionFormPage,
-  ArrepentimientoPage,
   BajaPage,
   BorrarCuentaPage,
   ClienteDetallePage,
@@ -107,7 +106,6 @@ export function AppRouter() {
         <Route element={<LegalShell />}>
           <Route path="/privacidad" element={<PrivacidadPage />} />
           <Route path="/terminos" element={<TerminosPage />} />
-          <Route path="/arrepentimiento" element={<ArrepentimientoPage />} />
           <Route path="/baja" element={<BajaPage />} />
         </Route>
 

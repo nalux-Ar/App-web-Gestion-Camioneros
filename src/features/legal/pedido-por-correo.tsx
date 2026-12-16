@@ -23,7 +23,7 @@ import {
 type Copia = 'nada' | 'copiado' | 'fallo';
 
 /**
- * La pantalla de «Botón de arrepentimiento» y «Botón de baja» (la misma, con otro texto y otro asunto): qué hace, el botón que
+ * La pantalla de un pedido por correo (hoy, «Botón de baja»; el texto y el asunto salen de `PEDIDOS`): qué hace, el botón que
  * abre el correo ya armado, el correo a la vista con «Copiar correo» y el plazo de respuesta. Sin correo configurado, el botón
  * queda desactivado y lo dice (mismo criterio que el botón de pago sin link).
  */

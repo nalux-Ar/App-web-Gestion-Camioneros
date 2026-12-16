@@ -16,7 +16,7 @@ function hayPantallaAnterior(clave: string): boolean {
 }
 
 /**
- * Marco de las páginas legales (`/privacidad`, `/terminos`, `/arrepentimiento`, `/baja`). Son PÚBLICAS: se abren con y sin sesión
+ * Marco de las páginas legales (`/privacidad`, `/terminos`, `/baja`). Son PÚBLICAS: se abren con y sin sesión
  * (no usan `RequireGuest` ni `RequireAuth`), así que no llevan el menú de la app ni el aviso de la suscripción. Usa el tema que
  * tenga la persona (claro u oscuro), con las variables de siempre.
  *

@@ -83,14 +83,13 @@ async function montar(pantalla: ReactNode) {
 const enlace = (href: string, texto?: string) =>
   [...app.querySelectorAll('a')].find((a) => a.getAttribute('href') === href && (texto === undefined || a.textContent?.trim() === texto));
 
-describe('Ingresar: los 4 enlaces al pie, sin entrar', () => {
-  it('están los cuatro, con su texto y su ruta', async () => {
+describe('Ingresar: los 3 enlaces al pie, sin entrar', () => {
+  it('están los tres, con su texto y su ruta, y no está el de arrepentimiento', async () => {
     await montar(<LoginPage />);
     const nav = app.querySelector('nav[aria-label="Información legal"]')!;
     expect([...nav.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Privacidad', '/privacidad'],
       ['Términos', '/terminos'],
-      ['Botón de arrepentimiento', '/arrepentimiento'],
       ['Botón de baja', '/baja'],
     ]);
   });
@@ -126,33 +125,44 @@ describe('Crear cuenta: la frase de aceptación arriba del botón', () => {
 });
 
 describe('Configuración: la tarjeta «Privacidad y términos»', () => {
-  it('tiene los 4 enlaces', async () => {
+  it('tiene los 3 enlaces', async () => {
     await montar(<ConfiguracionPage />);
     const tarjeta = [...app.querySelectorAll('[data-slot="card"]')].find((c) => c.querySelector('[data-slot="card-title"]')?.textContent === 'Privacidad y términos')!;
     expect([...tarjeta.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Privacidad', '/privacidad'],
       ['Términos', '/terminos'],
-      ['Botón de arrepentimiento', '/arrepentimiento'],
       ['Botón de baja', '/baja'],
     ]);
   });
 });
 
 describe('Suscripción: debajo del botón de pago', () => {
-  it('Términos, arrepentimiento y baja, después del botón de pago', async () => {
+  it('Términos y baja, después del botón de pago', async () => {
     await montar(
       <SuscripcionProvider>
         <SuscripcionPage />
       </SuscripcionProvider>,
     );
-    const nav = app.querySelector('nav[aria-label="Términos, arrepentimiento y baja"]')!;
+    const nav = app.querySelector('nav[aria-label="Términos y baja"]')!;
     expect([...nav.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Términos', '/terminos'],
-      ['Botón de arrepentimiento', '/arrepentimiento'],
       ['Botón de baja', '/baja'],
     ]);
     const pagar = [...app.querySelectorAll('button, a')].find((e) => e.textContent?.includes('Pagar con Mercado Pago'))!;
     expect(pagar.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('dice que no se devuelve el dinero en la misma tarjeta del botón de pago', async () => {
+    await montar(
+      <SuscripcionProvider>
+        <SuscripcionPage />
+      </SuscripcionProvider>,
+    );
+    const pagar = [...app.querySelectorAll('button, a')].find((e) => e.textContent?.includes('Pagar con Mercado Pago'))!;
+    const tarjeta = pagar.closest('[data-slot="card"]')!;
+    expect(tarjeta.textContent).toContain(
+      'Una vez pagada la suscripción, no se devuelve el dinero. Para eso está la prueba gratis de 30 días: para que veas si Elan te sirve antes de pagar.',
+    );
   });
 
   it('con la cuenta «solo para mirar» los enlaces siguen activos (son de lectura)', async () => {
@@ -168,7 +178,7 @@ describe('Suscripción: debajo del botón de pago', () => {
         <SuscripcionPage />
       </SuscripcionProvider>,
     );
-    for (const href of ['/terminos', '/arrepentimiento', '/baja']) {
+    for (const href of ['/terminos', '/baja']) {
       const a = enlace(href)!;
       expect(a).toBeDefined();
       expect(a.getAttribute('aria-disabled')).toBeNull();

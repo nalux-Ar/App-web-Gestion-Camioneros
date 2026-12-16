@@ -190,11 +190,10 @@ describe('qué explica la pantalla', () => {
     expect(texto()).not.toMatch(/\b(tenés|podés|escribí|tocá|vos)\b/i);
   });
 
-  it('manda al «Botón de arrepentimiento» (/arrepentimiento) para pedir la devolución', async () => {
+  it('no ofrece ninguna devolución ni manda a pedirla', async () => {
     await montar();
-    const enlace = [...app.querySelectorAll('a')].find((a) => a.textContent === 'Botón de arrepentimiento')!;
-    expect(enlace.getAttribute('href')).toBe('/arrepentimiento');
-    expect(enlace.className).toContain('min-h-12'); // 48 px
+    expect(texto()).not.toMatch(/arrepentimiento|pedir la devolución/i);
+    expect([...app.querySelectorAll('a')].some((a) => a.getAttribute('href') === '/arrepentimiento')).toBe(false);
   });
 
   it('tiene los dos campos con su etiqueta, y la contraseña con el botón «Ver contraseña»', async () => {

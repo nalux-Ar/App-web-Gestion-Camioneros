@@ -17,7 +17,7 @@ import { SESSION_EXPIRED_MESSAGE } from '@/features/auth/auth-errors';
 import { estadoCuentaBorrada, type TipoDeAviso } from '@/features/auth/cuenta-borrada-en-transito';
 import { SesionDeCuentaBorrada } from './sesion-de-cuenta-borrada';
 import { useAuth } from '@/features/auth/use-auth';
-import { ENLACE_ARREPENTIMIENTO, RUTA_ARREPENTIMIENTO, RUTA_BAJA } from '@/features/legal/legal-rutas';
+import { RUTA_BAJA } from '@/features/legal/legal-rutas';
 import { useMiSuscripcion } from '@/features/suscripcion/use-mi-suscripcion';
 import { useScrollToTopOnMount } from '@/lib/use-scroll-to-top';
 import {
@@ -173,16 +173,7 @@ export function BorrarCuentaPage() {
             {AVISOS_BORRAR_CUENTA.map((aviso) => (
               <li key={aviso}>{aviso}</li>
             ))}
-            <li>
-              {AVISO_PAGO_NO_SE_DEVUELVE}{' '}
-              <Link
-                to={RUTA_ARREPENTIMIENTO}
-                className="inline-flex min-h-12 items-center font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-              >
-                {ENLACE_ARREPENTIMIENTO}
-              </Link>
-              .
-            </li>
+            <li>{AVISO_PAGO_NO_SE_DEVUELVE}</li>
             {cobro === 'prueba' ? (
               <li>
                 {AVISO_SI_YA_PAGASTE_CANCELA} {AVISO_SI_NO_PUEDES}{' '}

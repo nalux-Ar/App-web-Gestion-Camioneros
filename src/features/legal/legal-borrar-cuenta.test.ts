@@ -56,6 +56,27 @@ describe('Términos: «Prueba gratis y suscripción»', () => {
   });
 });
 
+describe('decisiones del 2026-12-16: sin devoluciones y sin nombrar con qué está hecha la app', () => {
+  it('Términos: una vez pagada no se devuelve el dinero, porque para eso está la prueba gratis', () => {
+    expect(textoDe(TERMINOS_DE_USO, 'Prueba gratis y suscripción')).toContain(
+      '**Una vez pagada la suscripción, no se devuelve el dinero.** Para eso está la prueba gratis de 30 días: úsala para ver si Elan te sirve antes de pagar.',
+    );
+    expect(textoDe(TERMINOS_DE_USO, 'Baja').join(' ')).toContain('Lo que ya pagaste no se devuelve');
+  });
+
+  it.each([
+    ['Privacidad', POLITICA_DE_PRIVACIDAD],
+    ['Términos', TERMINOS_DE_USO],
+  ])('%s: ni arrepentimiento, ni promesa de devolver, ni nombres de proveedores', (_nombre, documento) => {
+    const titulos = documento.secciones.map((s) => s.titulo).join('\n');
+    expect(`${titulos}\n${todo(documento)}`).not.toMatch(/arrepent|te devolvemos|supabase|vercel|amazon|google|gmail|cloudflare/i);
+  });
+
+  it('Privacidad: sigue diciendo, sin nombres, que otras empresas procesan los datos y que pueden estar fuera del país', () => {
+    expect(textoDe(POLITICA_DE_PRIVACIDAD, 'Para qué los usamos').join('\n')).toContain('usamos servicios de otras empresas');
+  });
+});
+
 describe('los textos nuevos son de «tú» (no de «vos») y no llevan datos reales', () => {
   it.each([
     ['Privacidad', POLITICA_DE_PRIVACIDAD],

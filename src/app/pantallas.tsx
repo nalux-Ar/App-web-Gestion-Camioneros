@@ -187,13 +187,6 @@ export const TerminosPage = pantalla(
     import('@/features/legal/terminos-page').then((m) => m.TerminosPage),
   ),
 );
-export const ArrepentimientoPage = pantalla(
-  crearPantalla(() =>
-    import('@/features/legal/arrepentimiento-page').then(
-      (m) => m.ArrepentimientoPage,
-    ),
-  ),
-);
 export const BajaPage = pantalla(
   crearPantalla(() =>
     import('@/features/legal/baja-page').then((m) => m.BajaPage),

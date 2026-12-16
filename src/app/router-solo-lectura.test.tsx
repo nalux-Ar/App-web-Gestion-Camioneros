@@ -19,7 +19,7 @@ vi.mock('@/app/pantallas', async () => {
     return Pantalla;
   };
   const nombres = [
-    'CamionesPage', 'CamionFormPage', 'ArrepentimientoPage', 'BajaPage', 'BorrarCuentaPage', 'ClienteDetallePage', 'ClienteFormPage',
+    'CamionesPage', 'CamionFormPage', 'BajaPage', 'BorrarCuentaPage', 'ClienteDetallePage', 'ClienteFormPage',
     'ClientesPage', 'ConfiguracionPage', 'CuentasPage', 'DevolucionFormPage', 'ForgotPasswordPage', 'GastoFormPage', 'GastosPage',
     'InicioPage', 'LoginPage', 'QuitarGastosPage', 'RegisterPage', 'PrivacidadPage', 'ReportarPage', 'ResetPasswordPage', 'ResumenPage',
     'SumarAViajePage', 'SumarGastosPage', 'SuscripcionPage', 'TerminosPage', 'ViajeDetallePage', 'ViajeFormPage', 'ViajesPage', 'WelcomePage',

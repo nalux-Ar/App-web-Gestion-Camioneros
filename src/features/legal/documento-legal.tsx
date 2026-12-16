@@ -1,5 +1,3 @@
-import { ExternalLink } from 'lucide-react';
-
 import { useScrollToTopOnMount } from '@/lib/use-scroll-to-top';
 import { leerLegalConfig, type LegalConfig } from './legal-config';
 import { aTrozos } from './legal-relleno';
@@ -32,24 +30,6 @@ function BloqueLegal({ bloque, config }: { bloque: Bloque; config: LegalConfig }
           </li>
         ))}
       </ul>
-    );
-  }
-  if (bloque.tipo === 'enlace') {
-    return (
-      <p className="[overflow-wrap:anywhere]">
-        {bloque.texto}{' '}
-        {/* Enlace externo: se abre en otra pestaña y la página de destino no recibe el control de ésta. */}
-        <a
-          href={bloque.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-11 items-center gap-1 break-all text-primary underline underline-offset-4 hover:no-underline"
-        >
-          {bloque.href}
-          <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
-          <span className="sr-only"> (se abre en otra pestaña)</span>
-        </a>
-      </p>
     );
   }
   return (

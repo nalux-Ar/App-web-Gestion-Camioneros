@@ -70,7 +70,7 @@ export const AVISOS_BORRAR_CUENTA = [
   'Se borra en el momento y no se puede deshacer: no podemos recuperar nada.',
   'Si más adelante creas una cuenta con este mismo correo, no tendrás otra prueba gratis.',
 ] as const;
-export const AVISO_PAGO_NO_SE_DEVUELVE = 'Si ya pagaste la suscripción, el pago no se devuelve al borrar la cuenta. Para pedir la devolución está el';
+export const AVISO_PAGO_NO_SE_DEVUELVE = 'Si ya pagaste la suscripción, el pago no se devuelve al borrar la cuenta.';
 
 export type ResultadoBorrado =
   /** Se borró y la sesión de este equipo ya está cerrada: falta solo llevar a «Ingresar». */
