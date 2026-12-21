@@ -1,0 +1,11 @@
+# Configuración mínima de las Edge Functions de Elan (cobro automático).
+# verify_jwt = false: la plataforma no verifica las llaves nuevas (no son JWT), así que
+# la identidad se valida en el código: `suscripcion` consulta la sesión a Auth y
+# `mp-webhook` verifica la firma de Mercado Pago antes de hacer cualquier otra cosa.
+# Sin el ref del proyecto a propósito (el repo es público).
+
+[functions.suscripcion]
+verify_jwt = false
+
+[functions.mp-webhook]
+verify_jwt = false

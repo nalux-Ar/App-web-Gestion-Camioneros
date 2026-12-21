@@ -26,3 +26,7 @@ desktop.ini
 
 # Documentos privados (datos del cliente y del negocio): nunca se suben
 docs-privados/
+
+# El CLI de Supabase escribe aquí el ref del proyecto (el repo es público)
+supabase/.temp/
+supabase/.branches/
