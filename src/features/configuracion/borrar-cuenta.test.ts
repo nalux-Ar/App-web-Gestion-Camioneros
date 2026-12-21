@@ -48,6 +48,7 @@ import {
   FALTA_CONTRASENA_RECIENTE,
   NO_SABEMOS_SI_SE_BORRO,
   NO_SE_PUDO_BORRAR,
+  COBRO_AUTOMATICO_ACTIVO,
   OTROS_USUARIOS,
   PALABRA_CONFIRMACION,
   PALABRA_MAL,
@@ -349,5 +350,24 @@ describe('B1: tiene que ser la misma persona', () => {
     h.getSession.mockResolvedValue({ data: { session: { access_token: 't' } }, error: null });
     expect(await borrarMiCuenta({ usuarioId: USUARIO, correo: CORREO, password: CLAVE })).toMatchObject({ tipo: 'otra-cuenta', cerrada: false });
     expect(avisoPendiente()).toBeNull();
+  });
+});
+
+describe('PT409: dos casos distintos', () => {
+  it('con message «cobro_automatico_activo»: mensaje propio y NO definitivo (se cancela y se vuelve a intentar)', () => {
+    const r = resultadoDeErrorDeBorrado({ code: 'PT409', message: 'cobro_automatico_activo', details: 'Tu suscripción con cobro automático sigue activa.' });
+    expect(r).toMatchObject({ tipo: 'error', mensaje: COBRO_AUTOMATICO_ACTIVO, definitivo: false, incierto: false });
+    expect(JSON.stringify(r)).not.toContain('cobro_automatico_activo');
+    expect(JSON.stringify(r)).not.toContain('Tu suscripción con cobro automático sigue activa.'); // el texto de la base no se muestra
+  });
+
+  it('con cualquier otro message (o sin message): «otros usuarios», definitivo', () => {
+    expect(resultadoDeErrorDeBorrado({ code: 'PT409', message: 'Esta cuenta tiene otros usuarios y no se puede borrar desde la app' })).toMatchObject({ mensaje: OTROS_USUARIOS, definitivo: true });
+    expect(resultadoDeErrorDeBorrado({ code: 'PT409' })).toMatchObject({ mensaje: OTROS_USUARIOS, definitivo: true });
+  });
+
+  it('el mensaje propio explica qué hacer y no es el de «otros usuarios»', () => {
+    expect(COBRO_AUTOMATICO_ACTIVO).not.toBe(OTROS_USUARIOS);
+    expect(COBRO_AUTOMATICO_ACTIVO).toContain('Cancélalo primero');
   });
 });

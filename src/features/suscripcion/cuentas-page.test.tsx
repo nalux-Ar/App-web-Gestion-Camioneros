@@ -52,6 +52,7 @@ const cuenta = (id: string, nombre: string, extra: Partial<CuentaSuscripcion> = 
   pagado_hasta: '2026-03-10',
   vence_el: '2026-03-10',
   dias_restantes: 18,
+  cobro_automatico: false,
   ...extra,
 });
 const LISTA = [cuenta(ID_A, 'Cuenta Uno'), cuenta(ID_B, 'Cuenta Dos', { situacion: 'solo_lectura', dias_restantes: -12, vence_el: '2026-02-01', email: null })];

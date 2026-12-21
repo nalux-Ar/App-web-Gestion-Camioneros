@@ -61,3 +61,21 @@ export function leerSuscripcionConfig(): SuscripcionConfig {
     precioMensual: validarPrecioMensual(import.meta.env.VITE_SUSCRIPCION_PRECIO_MENSUAL),
   };
 }
+
+/**
+ * El enlace que devuelve la función `suscripcion` (cobro automático), validado OTRA VEZ acá aunque el servidor ya lo mire: solo
+ * `https:`, sin usuario, contraseña ni puerto, y con el host (ya parseado, nunca con `includes`) igual a `mercadopago.com.ar` o un
+ * subdominio. Es más estricto que `validarLinkDePago` (que acepta también los dominios cortos del link manual). `null` = no abrir.
+ */
+export function validarEnlaceAutomatico(crudo: unknown): string | null {
+  if (typeof crudo !== 'string' || crudo.length > 2048) return null;
+  let url: URL;
+  try {
+    url = new URL(crudo.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.port !== '') return null;
+  const host = url.hostname.toLowerCase();
+  return host === 'mercadopago.com.ar' || host.endsWith('.mercadopago.com.ar') ? url.href : null;
+}

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { DIAS_DE_GRACIA, DIAS_DE_PRUEBA, leerSuscripcionConfig, validarLinkDePago, validarPrecioMensual } from './suscripcion-config';
+import { DIAS_DE_GRACIA, DIAS_DE_PRUEBA, leerSuscripcionConfig, validarEnlaceAutomatico, validarLinkDePago, validarPrecioMensual } from './suscripcion-config';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -74,4 +74,40 @@ describe('leerSuscripcionConfig', () => {
 it('los días de prueba y de gracia son los de los textos', () => {
   expect(DIAS_DE_PRUEBA).toBe(30);
   expect(DIAS_DE_GRACIA).toBe(7);
+});
+
+describe('validarEnlaceAutomatico: solo https y de mercadopago.com.ar (host ya parseado)', () => {
+  it.each([
+    'https://www.mercadopago.com.ar/subscriptions/checkout?preapproval_plan_id=ABC',
+    'https://mercadopago.com.ar/x',
+    'https://pago.sub.mercadopago.com.ar/x?y=1',
+    'HTTPS://WWW.MERCADOPAGO.COM.AR/X',
+  ])('acepta %s', (enlace) => {
+    expect(validarEnlaceAutomatico(enlace)).not.toBeNull();
+  });
+
+  it.each([
+    '',
+    '   ',
+    'texto',
+    'http://www.mercadopago.com.ar/x',
+    'https://mercadopago.com/x',
+    'https://mpago.la/x',
+    'https://evilmercadopago.com.ar/x',
+    'https://mercadopago.com.ar.malo.com/x',
+    'https://malo.com/mercadopago.com.ar',
+    'https://malo.com/?u=https://www.mercadopago.com.ar/x',
+    'https://usuario:clave@www.mercadopago.com.ar/x',
+    'https://www.mercadopago.com.ar:8443/x',
+    'javascript:alert(1)',
+    'data:text/html,hola',
+    '//www.mercadopago.com.ar/x',
+    `https://www.mercadopago.com.ar/${'a'.repeat(2100)}`,
+  ])('rechaza %s', (enlace) => {
+    expect(validarEnlaceAutomatico(enlace)).toBeNull();
+  });
+
+  it('lo que no es texto no se abre', () => {
+    for (const valor of [null, undefined, 5, {}, ['https://www.mercadopago.com.ar/x']]) expect(validarEnlaceAutomatico(valor)).toBeNull();
+  });
 });

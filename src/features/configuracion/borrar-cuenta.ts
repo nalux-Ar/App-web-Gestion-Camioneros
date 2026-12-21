@@ -12,6 +12,7 @@ import {
   marcarSesionDeCuentaBorrada,
 } from '@/features/auth/cuenta-borrada-en-transito';
 import { borrarTodosLosBorradores } from '@/features/borrador/borrador-limpieza';
+import { BORRAR_COBRO_ACTIVO } from '@/features/suscripcion/suscripcion-cobro-textos';
 import { closeLocalSession } from '@/lib/close-local-session';
 import { classifyDataError } from '@/lib/data-errors';
 import { writeTimeoutSignal } from '@/lib/db';
@@ -59,6 +60,8 @@ export const CONTRASENA_INCORRECTA_O_YA_BORRADA =
 export const FALTA_CONTRASENA_RECIENTE =
   'Por seguridad, necesitamos tu contraseña otra vez. Escríbela y toca el botón de nuevo.';
 export const PALABRA_MAL = 'Escribe la palabra BORRAR para confirmar.';
+/** El borrado se frenó porque hay un cobro automático vivo (PT409 con `cobro_automatico_activo`): no es definitivo, se cancela y se vuelve a intentar. */
+export const COBRO_AUTOMATICO_ACTIVO = BORRAR_COBRO_ACTIVO;
 export const OTROS_USUARIOS = 'Esta cuenta tiene otros usuarios y no se puede borrar desde la app. Escríbenos y te ayudamos.';
 /** Se borró, pero este equipo no pudo cerrar su sesión (storage roto). Sin botón: ya no hay cuenta. */
 export const BORRADA_SESION_ABIERTA =
@@ -116,6 +119,15 @@ export function mensajeDeReautenticacion(falla: unknown, incierto = false): stri
   return mapAuthError(falla); // sin señal, demasiados intentos, servicio caído…
 }
 
+/** El `message` que pone la base en el PT409 del cobro vivo (migración 023). */
+const CODIGO_COBRO_ACTIVO = 'cobro_automatico_activo';
+
+function mensajeDe(falla: unknown): string {
+  return typeof falla === 'object' && falla !== null && typeof (falla as { message?: unknown }).message === 'string'
+    ? (falla as { message: string }).message.trim()
+    : '';
+}
+
 /**
  * El error del paso 2 (la llamada a la base) en palabras. Los códigos son los de la migración 021 y se leen del `code` tal cual
  * (PostgREST convierte `PT403` en un HTTP 403, pero el código viaja en el error). Lo que no se reconoce: si fue la conexión (sin
@@ -133,6 +145,8 @@ export function resultadoDeErrorDeBorrado(falla: unknown): ResultadoBorrado {
     case 'PT403':
       return error(FALTA_CONTRASENA_RECIENTE);
     case 'PT409':
+      // Dos PT409 distintos: un cobro automático vivo (se arregla cancelando) y otros usuarios en la cuenta (no tiene arreglo desde la app).
+      if (mensajeDe(falla).includes(CODIGO_COBRO_ACTIVO)) return error(COBRO_AUTOMATICO_ACTIVO);
       return error(OTROS_USUARIOS, { definitivo: true });
     case 'PT500':
       return error(NO_SE_PUDO_BORRAR);

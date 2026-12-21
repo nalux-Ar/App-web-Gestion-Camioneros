@@ -1,9 +1,11 @@
 import type { MiSuscripcion } from '@/features/suscripcion/suscripcion-tipos';
 
 /**
- * Borrar la cuenta NO frena un cobro automático de Mercado Pago: hay que cancelarlo antes. Hoy el pago es por un link y Elan no sabe si
- * hay un cobro automático activo, así que se pregunta. ESTA es la regla que se cambia cuando la base diga si hay un cobro activo (y ahí el
- * botón de cancelar va en la misma tarjeta, `CancelarSuscripcionCard`).
+ * Borrar la cuenta NO frena un cobro automático de Mercado Pago: hay que cancelarlo antes.
+ *  - Con el cobro automático de Elan (migración 023) la base SABE si hay un cobro vivo (`cobro_automatico`): en ese caso la tarjeta trae el
+ *    botón de cancelar (el mismo de Suscripción) y borrar queda apagado hasta que la base confirme que ya no hay (la base también lo
+ *    impide: `borrar_mi_cuenta` da PT409 `cobro_automatico_activo`).
+ *  - Sin cobro vivo, quien pagó alguna vez (o no se sabe) tiene que marcar la casilla «Ya cancelé…»: pudo pagar por el link de antes.
  */
 export type SituacionDeCobro =
   /** Todavía se está leyendo la suscripción. */
@@ -12,18 +14,24 @@ export type SituacionDeCobro =
   | 'pago'
   /** Nunca pagó (sigue en la prueba, o la prueba terminó sin pagar). */
   | 'prueba'
+  /** Hay un cobro automático vivo (autorizado, pausado o sin terminar): se cancela ahí mismo y borrar espera a que la base lo confirme. */
+  | 'automatico'
   /** No se pudo leer (falló, o la base no devolvió nada): se trata como si hubiera pagado. */
   | 'no-se-sabe';
 
-export function situacionDeCobro(entrada: { suscripcion: Pick<MiSuscripcion, 'estado'> | null; cargando: boolean }): SituacionDeCobro {
+export function situacionDeCobro(entrada: {
+  suscripcion: (Pick<MiSuscripcion, 'estado'> & { cobro_automatico?: boolean }) | null;
+  cargando: boolean;
+}): SituacionDeCobro {
   if (entrada.cargando) return 'cargando';
   if (entrada.suscripcion === null) return 'no-se-sabe';
+  if (entrada.suscripcion.cobro_automatico === true) return 'automatico';
   return entrada.suscripcion.estado === 'pagada' ? 'pago' : 'prueba';
 }
 
 /** ¿Hay que pedir la casilla «Ya cancelé…» antes de dejar borrar la cuenta? */
 export function pideCancelarSuscripcion(situacion: SituacionDeCobro): boolean {
-  return situacion === 'pago' || situacion === 'no-se-sabe';
+  return situacion === 'pago' || situacion === 'no-se-sabe' || situacion === 'automatico';
 }
 
 /** Cuánto se espera la lectura de la suscripción antes de tratarla como «no se sabe» (nadie queda trabado). */

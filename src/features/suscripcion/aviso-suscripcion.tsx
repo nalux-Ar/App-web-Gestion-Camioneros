@@ -2,6 +2,14 @@ import { Link, useLocation } from 'react-router';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { cobroAndando } from './suscripcion-cobro';
+import {
+  AVISO_AUTOMATICO_EN_GRACIA,
+  AVISO_AUTOMATICO_EN_GRACIA_TITULO,
+  AVISO_AUTOMATICO_PRUEBA,
+  AVISO_AUTOMATICO_SOLO_LECTURA,
+  AVISO_AUTOMATICO_SOLO_LECTURA_TITULO,
+} from './suscripcion-cobro-textos';
 import { esCuentaSinPrueba } from './suscripcion-tipos';
 import {
   AVISO_SIN_PRUEBA,
@@ -19,6 +27,9 @@ import { useMiSuscripcion } from './use-mi-suscripcion';
  *  - Prueba gratis: cuántos días quedan + enlace «Ver suscripción».
  *  - En gracia (venció hace poco): qué venció y cuántos días quedan para pagar + botón «Pagar».
  *  - Solo para mirar: lo dice y trae el botón «Pagar».
+ *  - Con el cobro automático ANDANDO (`authorized`) no se le pide que pague: en la prueba dice que se cobra solo; si Mercado Pago todavía no
+ *    pudo cobrar (gracia o solo para mirar), dice que revise su medio de pago ahí y lo lleva a Suscripción («Ver suscripción»). Con el
+ *    cobro pausado, sin terminar o sin cobro, todo sigue como antes.
  *  - Al día o sin saber la situación (todavía cargando, la función no existe, falló): NO dibuja nada.
  *  - En la pantalla de Suscripción tampoco: ahí ya está todo eso, y con letra grande el aviso bajaba el botón de pago fuera de la vista.
  * Letra de 16 px, botón de 48 px como mínimo, texto que parte en renglones (nada se corta con letra grande ni a 320 px).
@@ -29,15 +40,22 @@ export function AvisoSuscripcion() {
   if (suscripcion === null) return null;
   if (pathname.replace(/\/+$/, '') === RUTA_SUSCRIPCION) return null;
 
+  const automatico = cobroAndando(suscripcion);
   let titulo: string | null = null;
   let texto: string;
   let accion: 'ver' | 'pagar';
   switch (suscripcion.situacion) {
     case 'prueba':
-      texto = textoAvisoPrueba(suscripcion.dias_restantes);
+      texto = automatico ? AVISO_AUTOMATICO_PRUEBA : textoAvisoPrueba(suscripcion.dias_restantes);
       accion = 'ver';
       break;
     case 'gracia': {
+      if (automatico) {
+        titulo = AVISO_AUTOMATICO_EN_GRACIA_TITULO;
+        texto = AVISO_AUTOMATICO_EN_GRACIA;
+        accion = 'ver';
+        break;
+      }
       const g = textosAvisoGracia(suscripcion.estado, suscripcion.dias_gracia_restantes);
       titulo = g.titulo;
       texto = g.detalle;
@@ -45,6 +63,12 @@ export function AvisoSuscripcion() {
       break;
     }
     case 'solo_lectura':
+      if (automatico) {
+        titulo = AVISO_AUTOMATICO_SOLO_LECTURA_TITULO;
+        texto = AVISO_AUTOMATICO_SOLO_LECTURA;
+        accion = 'ver';
+        break;
+      }
       texto = esCuentaSinPrueba(suscripcion) ? AVISO_SIN_PRUEBA : AVISO_SOLO_LECTURA;
       accion = 'pagar';
       break;

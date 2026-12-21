@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Trash2 } from 'lucide-react';
+import { AlertTriangle, Hourglass, Trash2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -18,12 +18,23 @@ import { estadoCuentaBorrada, type TipoDeAviso } from '@/features/auth/cuenta-bo
 import { SesionDeCuentaBorrada } from './sesion-de-cuenta-borrada';
 import { useAuth } from '@/features/auth/use-auth';
 import { RUTA_BAJA } from '@/features/legal/legal-rutas';
+import { accesoHasta } from '@/features/suscripcion/suscripcion-cobro';
+import {
+  BORRAR_CONFIRMANDO,
+  BORRAR_FALTA_CANCELAR,
+  BORRAR_PAGO_EN_CURSO,
+  BORRAR_PAGO_EN_CURSO_TITULO,
+  ENLACE_VER_MI_SUSCRIPCION,
+} from '@/features/suscripcion/suscripcion-cobro-textos';
+import { RUTA_SUSCRIPCION } from '@/features/suscripcion/suscripcion-textos';
+import type { ResultadoDeCancelacion } from '@/features/suscripcion/use-cobro-automatico';
 import { useMiSuscripcion } from '@/features/suscripcion/use-mi-suscripcion';
 import { useScrollToTopOnMount } from '@/lib/use-scroll-to-top';
 import {
   AVISO_PAGO_NO_SE_DEVUELVE,
   AVISOS_BORRAR_CUENTA,
   borrarMiCuenta,
+  COBRO_AUTOMATICO_ACTIVO,
   confirmacionValida,
   FALTA_CONTRASENA_RECIENTE,
   PALABRA_CONFIRMACION,
@@ -77,10 +88,11 @@ export function BorrarCuentaPage() {
   const enCurso = useRef(false);
   const palabraId = useId();
   const faltaId = useId();
+  const pagoEnCursoId = useId();
 
   // Borrar la cuenta no frena un cobro automático de Mercado Pago: quien pagó (o no se sabe) tiene que decir que ya canceló. Mientras se lee la
   // suscripción el botón queda apagado, pero nadie queda trabado: si la lectura falla o tarda de más, cuenta como «no se sabe».
-  const { suscripcion, cargando } = useMiSuscripcion();
+  const { suscripcion, cargando, refrescar } = useMiSuscripcion();
   const [seCansoDeEsperar, setSeCansoDeEsperar] = useState(false);
   useEffect(() => {
     if (!cargando) return;
@@ -90,8 +102,20 @@ export function BorrarCuentaPage() {
   const cobro = situacionDeCobro({ suscripcion, cargando: cargando && !seCansoDeEsperar });
   const pideCancelar = pideCancelarSuscripcion(cobro);
   const [cancelada, setCancelada] = useState(false);
+  // Con el cobro automático: lo que contestó el servidor al cancelar ACÁ. Si la base ya no tiene un cobro vivo, no se pide además la casilla.
+  const [cancelacion, setCancelacion] = useState<ResultadoDeCancelacion | null>(null);
+  const [actualizando, setActualizando] = useState(false);
+  const automatico = cobro === 'automatico';
   const viendoCobro = cobro === 'cargando';
-  const faltaCancelar = pideCancelar && !cancelada;
+  const faltaCancelar = pideCancelar && (automatico || (!cancelada && cancelacion === null));
+  // Puede haber un pago en curso (abrió Mercado Pago hace menos de una hora y todavía no se registró): se avisa, sin bloquear.
+  const pagoEnCurso = suscripcion?.intento_de_pago === true && !automatico;
+
+  async function actualizarCobro() {
+    setActualizando(true);
+    await refrescar();
+    setActualizando(false);
+  }
 
   const listo = correo !== null && confirmacionValida(palabra) && password.length > 0 && !viendoCobro && !faltaCancelar;
 
@@ -134,6 +158,11 @@ export function BorrarCuentaPage() {
       return;
     }
 
+    // Un cobro automático vivo frenó el borrado: la pantalla estaba desactualizada. Se vuelve a pedir y la tarjeta trae el botón de cancelar.
+    if (resultado.mensaje === COBRO_AUTOMATICO_ACTIVO) {
+      setCancelacion(null);
+      void refrescar();
+    }
     incierto.current = resultado.incierto;
     // La contraseña tipeada ya no sirve (hay que escribirla de nuevo): no queda a la vista.
     if (resultado.mensaje === FALTA_CONTRASENA_RECIENTE || resultado.mensaje === SESSION_EXPIRED_MESSAGE) setPassword('');
@@ -157,8 +186,42 @@ export function BorrarCuentaPage() {
 
       <OfflineBanner />
 
-      {pideCancelar ? (
-        <CancelarSuscripcionCard cancelada={cancelada} onChange={setCancelada} disabled={trabajando || bloqueada} describedBy={faltaCancelar ? faltaId : undefined} />
+      {pideCancelar || cancelacion !== null ? (
+        <CancelarSuscripcionCard
+          cancelada={cancelada}
+          onChange={setCancelada}
+          disabled={trabajando || bloqueada}
+          describedBy={faltaCancelar ? faltaId : undefined}
+          automatico={
+            automatico || cancelacion !== null
+              ? {
+                  vivo: automatico,
+                  cancelacion,
+                  hasta: suscripcion ? accesoHasta(suscripcion) : null,
+                  onResultado: setCancelacion,
+                  onActualizar: () => void actualizarCobro(),
+                  actualizando,
+                }
+              : undefined
+          }
+        />
+      ) : null}
+
+      {pagoEnCurso ? (
+        <Card className="border-2 border-primary bg-muted" role="region" aria-labelledby={pagoEnCursoId}>
+          <CardHeader>
+            <CardTitle id={pagoEnCursoId} className="flex items-start gap-2">
+              <Hourglass className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+              {BORRAR_PAGO_EN_CURSO_TITULO}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-base">
+            <p>{BORRAR_PAGO_EN_CURSO}</p>
+            <Link to={RUTA_SUSCRIPCION} className={CLASES_ENLACE_BAJA}>
+              {ENLACE_VER_MI_SUSCRIPCION}
+            </Link>
+          </CardContent>
+        </Card>
       ) : null}
 
       <Card className="border-destructive/50">
@@ -226,7 +289,7 @@ export function BorrarCuentaPage() {
         </Button>
         {viendoCobro || faltaCancelar ? (
           <p id={faltaId} className="text-base text-muted-foreground">
-            {viendoCobro ? VIENDO_SUSCRIPCION : FALTA_CASILLA_CANCELAR}
+            {viendoCobro ? VIENDO_SUSCRIPCION : automatico ? (cancelacion === null ? BORRAR_FALTA_CANCELAR : BORRAR_CONFIRMANDO) : FALTA_CASILLA_CANCELAR}
           </p>
         ) : null}
         <span role="status" aria-live="polite" className="sr-only">

@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { Spinner } from '@/components/shared/spinner';
 import { classifyDataError, mapDataError } from '@/lib/data-errors';
 import { useScrollToTopOnMount } from '@/lib/use-scroll-to-top';
+import { CobrosConProblemas } from './cobros-con-problemas';
 import { CuentaFila } from './cuenta-fila';
 import { SIN_CUENTAS, TITULO_CUENTAS } from './suscripcion-textos';
 import { useCuentas, useSoyAdmin } from './use-cuentas';
@@ -34,6 +35,7 @@ export function CuentasPage() {
   return (
     <div className="max-w-2xl space-y-5">
       <PageHeader title={TITULO_CUENTAS} />
+      <CobrosConProblemas />
       {lista === undefined ? (
         cuentas.isError ? (
           <InlineError message={mapDataError(cuentas.error)} onRetry={() => void cuentas.refetch()} retrying={cuentas.isFetching} />

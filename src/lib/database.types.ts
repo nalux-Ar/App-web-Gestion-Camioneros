@@ -548,6 +548,35 @@ export type Database = {
           situacion: "prueba" | "al_dia" | "gracia" | "solo_lectura"
           transportista_id: string
           vence_el: string
+          // Migración 023: la cuenta tiene un cobro automático vivo.
+          cobro_automatico: boolean
+        }[]
+      }
+      // Migración 023 (solo la dueña de la plataforma): pagos con problemas, los más importantes primero, hasta 100.
+      admin_cobros_con_problemas: {
+        Args: never
+        Returns: {
+          creado_at: string
+          cuenta_existe: boolean | null
+          estado: string
+          modo: "prueba" | "real" | null
+          moneda: string | null
+          monto: number | null
+          motivo: string | null
+          mp_pago_id: string
+          nombre: string | null
+          sumo_mes: boolean
+          tipo_problema:
+            | "contracargo"
+            | "devuelto"
+            | "rechazado"
+            | "en_disputa"
+            | "sin_cuenta"
+            | "monto_raro"
+            | "moneda_rara"
+            | "modo_raro"
+            | "sin_cobro"
+          transportista_id: string | null
         }[]
       }
       admin_sumar_mes: {
@@ -638,11 +667,19 @@ export type Database = {
           sin_prueba: boolean
           situacion: "prueba" | "al_dia" | "gracia" | "solo_lectura"
           vence_el: string
+          // Migración 023, cobro automático (NULL o false mientras esté apagado).
+          precio_mensual: number | null
+          puede_pagar_automatico: boolean
+          // Hay un cobro vivo (también pausado o sin terminar): se puede cancelar y no deja borrar la cuenta.
+          cobro_automatico: boolean
+          cobro_estado: "pending" | "authorized" | "paused" | null
+          // Abrió un pago hace menos de una hora y todavía no se registró ningún cobro.
+          intento_de_pago: boolean
         }[]
       }
       // Migración 021 (escrita a mano hasta regenerar los tipos): borra la cuenta de quien llama. Errores (`error.code`): 28000 sin
       // sesión, 22023 palabra distinta de BORRAR, PT403 sin contraseña escrita hace menos de 5 minutos, PT409 la cuenta tiene otros
-      // usuarios, PT500 falló y no se borró nada.
+      // usuarios (o, con message cobro_automatico_activo, un cobro automático vivo: migración 023), PT500 falló y no se borró nada.
       borrar_mi_cuenta: { Args: { p_confirmacion: string }; Returns: undefined }
       soy_admin_elan: { Args: never; Returns: boolean }
       resumen_combustible: {

@@ -7,6 +7,7 @@ import { Spinner } from '@/components/shared/spinner';
 import type { DataErrorContext } from '@/lib/data-errors';
 import { useSubmitFeedback } from '@/lib/use-submit-feedback';
 import { generateUuid } from '@/lib/uuid';
+import { MARCA_PAGO_AUTOMATICO } from './suscripcion-cobro-textos';
 import {
   BOTON_CANCELAR,
   BOTON_SUMAR_MES,
@@ -69,6 +70,11 @@ export function CuentaFila({ cuenta }: { cuenta: CuentaSuscripcion }) {
         <p className="break-all text-base text-muted-foreground">{cuenta.email ?? 'Sin correo'}</p>
         <p className="text-base font-medium">{SITUACION_EN_PALABRAS[cuenta.situacion]}</p>
         <p className="text-base">{lineaDeVencimiento(cuenta.vence_el, cuenta.dias_restantes)}</p>
+        {cuenta.cobro_automatico === true ? (
+          <p data-pago-automatico className="inline-block rounded-md border border-primary/60 bg-primary/10 px-2 py-1 text-base font-medium">
+            {MARCA_PAGO_AUTOMATICO}
+          </p>
+        ) : null}
       </div>
 
       {sumada ? (

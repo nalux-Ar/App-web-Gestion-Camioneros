@@ -9,4 +9,5 @@ export const suscripcionKeys = {
   mia: (tenantId: string) => tenantKey(tenantId, RECURSO_SUSCRIPCION, 'mia'),
   admin: (tenantId: string) => tenantKey(tenantId, RECURSO_SUSCRIPCION, 'admin'),
   cuentas: (tenantId: string) => tenantKey(tenantId, RECURSO_SUSCRIPCION, 'cuentas'),
+  problemas: (tenantId: string) => tenantKey(tenantId, RECURSO_SUSCRIPCION, 'problemas'),
 };
