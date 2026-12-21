@@ -5,7 +5,7 @@
 -- tenant, y verifica —simulando cada usuario con set local role +
 -- request.jwt.claims— que el aislamiento entre tenants, el anti
 -- auto-promoción de rol y las FK anti-referencia-cruzada funcionan. Las
--- secciones 11 a 30 cubren además las migraciones 005 a 022, el vínculo
+-- secciones 11 a 31 cubren además las migraciones 005 a 023, el vínculo
 -- gasto <-> viaje de la Etapa 3 (que no tiene migración propia), las
 -- devoluciones de la Etapa 4 (la 008 agrega su client_ref), los clientes
 -- de la Etapa 5a (la 009 agrega su client_ref) y los camiones de la Etapa 5b
@@ -18,7 +18,9 @@
 -- viaje (la 019) y la suscripción (la 020: prueba de 30 días, meses sumados a mano
 -- por la dueña de la plataforma y bloqueo en solo lectura) y el borrado de la propia
 -- cuenta con una sola prueba gratis por correo (la 021: huellas de correo, sin_prueba
--- y borrar_mi_cuenta) y el bloqueo en solo lectura del nombre de la cuenta y del camión activo (la 022).
+-- y borrar_mi_cuenta) y el bloqueo en solo lectura del nombre de la cuenta y del camión activo (la 022) y el cobro
+-- automático mensual con Mercado Pago (la 023: tablas privadas de cobros, funciones solo para el servidor,
+-- mi_suscripcion con el precio y borrar_mi_cuenta que se niega con un cobro vivo).
 --
 -- Cómo correrlo: pegar el archivo ENTERO en el SQL Editor de Supabase
 -- (conectado como el rol `postgres`) y ejecutarlo de una sola vez,
@@ -31,12 +33,12 @@
 -- 015_resumen_mensual_fechas_finitas.sql, 016_reportes.sql,
 -- 017_tour_version_vista.sql, 018_resumen_gastos_varios.sql,
 -- 019_vincular_gastos_a_viaje.sql, 020_suscripciones.sql y
--- 021_borrar_cuenta.sql y 022_solo_lectura_nombre_y_camion.sql (las secciones 11 a 30 usan sus columnas y funciones; la sección 23 requiere
+-- 021_borrar_cuenta.sql, 022_solo_lectura_nombre_y_camion.sql y 023_cobro_automatico.sql (las secciones 11 a 31 usan sus columnas y funciones; la sección 23 requiere
 -- 014 y 015, la 24 requiere 016 (y 014/015 para su caso 24.16), la 25
 -- requiere 017, la 26 requiere 018, la 27 requiere 019 (y 014/015 para su caso
 -- 27.21), la 28 requiere 020 (y 007 y 010 para las funciones que prueba, y 016
 -- para reportes) y la 29 requiere 021 (y 020, 016 y 010 para las cuentas con datos y
--- pgcrypto en el esquema extensions, y la 30 requiere 022, 021 y 020); la 16 no necesita ninguna migración propia; la 004 no hace falta para
+-- pgcrypto en el esquema extensions, la 30 requiere 022, 021 y 020 y la 31 requiere 023, 022, 021, 020, 016 y 010); la 16 no necesita ninguna migración propia; la 004 no hace falta para
 -- este test).
 -- NO agregar BEGIN/COMMIT: el SQL Editor ya manda todo
 -- el script como una única simple-query, que Postgres envuelve
@@ -10367,7 +10369,7 @@ declare
   v_b int;
 begin
   select count(*) into v_b from public.resumen_gastos_varios('2018-01-01', '2019-01-02') f
-   where f.descripcion like 'B %' or right(f.gasto_id::text, 4) in ('f101', 'f102', 'f103', 'f104');
+   where f.descripcion like 'B %' or f.gasto_id in ('26000000-0000-4000-8000-00000000f101', '26000000-0000-4000-8000-00000000f102', '26000000-0000-4000-8000-00000000f103', '26000000-0000-4000-8000-00000000f104');
   perform public._test_chk(c_caso, v_b = 0, format('filas de B vistas por A=%s', v_b));
 exception when others then
   perform public._test_chk(c_caso, false, sqlerrm);
@@ -11787,15 +11789,15 @@ $$;
 -- 28.3 Funciones del front: contrato exacto, permisos y search_path
 do $$
 declare
-  c_caso constant text := '28.3 Contrato de las 4 funciones del front: mi_suscripcion() (con sin_prueba al final, desde la 021), soy_admin_elan(), admin_listar_suscripciones() y admin_sumar_mes(uuid, uuid) con exactamente las columnas y tipos acordados, SECURITY DEFINER con search_path fijo, comentario, EXECUTE solo para authenticated (ni anon ni public)';
+  c_caso constant text := '28.3 Contrato de las 4 funciones del front: mi_suscripcion() (con sin_prueba al final desde la 021 y 5 campos de cobro automático desde la 023), soy_admin_elan(), admin_listar_suscripciones() (con cobro_automatico al final desde la 023) y admin_sumar_mes(uuid, uuid) con exactamente las columnas y tipos acordados, SECURITY DEFINER con search_path fijo, comentario, EXECUTE solo para authenticated (ni anon ni public)';
   v_mal text := '';
   r record;
 begin
   for r in
     select * from (values
-      ('mi_suscripcion', '', 'TABLE(situacion text, estado text, fin_prueba timestamp with time zone, pagado_hasta timestamp with time zone, vence_el timestamp with time zone, fin_gracia timestamp with time zone, dias_restantes integer, dias_gracia_restantes integer, puede_escribir boolean, ahora timestamp with time zone, sin_prueba boolean)'),
+      ('mi_suscripcion', '', 'TABLE(situacion text, estado text, fin_prueba timestamp with time zone, pagado_hasta timestamp with time zone, vence_el timestamp with time zone, fin_gracia timestamp with time zone, dias_restantes integer, dias_gracia_restantes integer, puede_escribir boolean, ahora timestamp with time zone, sin_prueba boolean, precio_mensual numeric, puede_pagar_automatico boolean, cobro_automatico boolean, cobro_estado text, intento_de_pago boolean)'),
       ('soy_admin_elan', '', 'boolean'),
-      ('admin_listar_suscripciones', '', 'TABLE(transportista_id uuid, nombre text, email text, estado text, situacion text, fin_prueba timestamp with time zone, pagado_hasta timestamp with time zone, vence_el timestamp with time zone, dias_restantes integer)'),
+      ('admin_listar_suscripciones', '', 'TABLE(transportista_id uuid, nombre text, email text, estado text, situacion text, fin_prueba timestamp with time zone, pagado_hasta timestamp with time zone, vence_el timestamp with time zone, dias_restantes integer, cobro_automatico boolean)'),
       ('admin_sumar_mes', 'p_transportista_id uuid, p_client_ref uuid', 'TABLE(transportista_id uuid, nombre text, email text, estado text, situacion text, fin_prueba timestamp with time zone, pagado_hasta timestamp with time zone, vence_el timestamp with time zone, dias_restantes integer)')
     ) as t(nombre, args, resultado)
   loop
@@ -13130,12 +13132,12 @@ begin
   select * into r_nuevo from public.admin_sumar_mes(v_c, '28000000-0000-4000-8000-0000000b0008');
   perform set_config('request.jwt.claims', '', true);
   perform public._test_chk(c_caso,
-    to_jsonb(r_rep) = to_jsonb(r_ori) and v_hist_antes = 2 and v_hist_repe = 2
+    to_jsonb(r_rep) = (to_jsonb(r_ori) - 'cobro_automatico') and v_hist_antes = 2 and v_hist_repe = 2
       and (select pagado_hasta from public.suscripciones where transportista_id = v_c) = r_nuevo.pagado_hasta
       and r_nuevo.pagado_hasta = v_pagado_esperado
       and (select count(*) from public.suscripciones_historial where transportista_id = v_c) = 3
       and (select count(distinct client_ref) from public.suscripciones_historial where transportista_id = v_c) = 3,
-    format('bitácora antes=%s tras reintentos=%s | pagado_hasta repetido igual=%s | nuevo=%s esperado=%s', v_hist_antes, v_hist_repe, to_jsonb(r_rep) = to_jsonb(r_ori), r_nuevo.pagado_hasta, v_pagado_esperado));
+    format('bitácora antes=%s tras reintentos=%s | pagado_hasta repetido igual=%s | nuevo=%s esperado=%s', v_hist_antes, v_hist_repe, to_jsonb(r_rep) = (to_jsonb(r_ori) - 'cobro_automatico'), r_nuevo.pagado_hasta, v_pagado_esperado));
 exception when others then
   perform set_config('request.jwt.claims', '', true);
   perform public._test_chk(c_caso, false, sqlerrm);
@@ -13586,7 +13588,7 @@ begin
          or has_any_column_privilege('authenticated', 'elan_privado.clave_huella', 'select,insert,update,references')
          or has_any_column_privilege('anon', 'elan_privado.huellas_prueba', 'select,insert,update,references');
   select count(*) into v_pol from pg_policies where schemaname = 'elan_privado';
-  select count(*) into v_rls from pg_class where relnamespace = 'elan_privado'::regnamespace and relkind = 'r' and relrowsecurity;
+  select count(*) into v_rls from pg_class where relnamespace = 'elan_privado'::regnamespace and relkind = 'r' and relrowsecurity and relname in ('clave_huella', 'huellas_prueba');
   for r in select p.oid, p.proname from pg_proc p where p.pronamespace = 'elan_privado'::regnamespace loop
     if has_function_privilege('anon', r.oid, 'execute') or has_function_privilege('authenticated', r.oid, 'execute')
        or has_function_privilege('public', r.oid, 'execute') then
@@ -14818,6 +14820,1804 @@ begin
             and ((t.tgrelid = 'public.transportistas'::regclass and t.tgattr::text = (select a.attnum::text from pg_attribute a where a.attrelid = t.tgrelid and a.attname = 'nombre'))
               or (t.tgrelid = 'public.miembros'::regclass and t.tgattr::text = (select a.attnum::text from pg_attribute a where a.attrelid = t.tgrelid and a.attname = 'camion_activo_id')))) = 2
       and (select tgenabled from pg_trigger where tgrelid = 'public.suscripciones'::regclass and tgname = 'trg_10_proteger_fin_prueba') = 'O');
+end
+$$;
+
+reset role;
+select set_config('request.jwt.claims', '', true);
+
+
+-- ---------------------------------------------------------------------
+-- 31) Cobro automático con Mercado Pago (migración 023)
+-- ---------------------------------------------------------------------
+-- Requiere 023_cobro_automatico.sql aplicada (y 020, 021 y 022). Prueba: las cinco tablas de
+-- elan_privado (sin acceso para la API, protegidas, sin datos personales), las cinco funciones
+-- cobro_* (solo service_role), la idempotencia y el desorden de avisos, un solo cobro vivo por cuenta,
+-- el cobro de una cuenta ya borrada, los montos/monedas/modos raros, los bordes de fechas del mes que se suma,
+-- las devoluciones (se registran, no quitan acceso), mi_suscripcion() en los tres modos, borrar_mi_cuenta con y sin
+-- cobro vivo, el panel de la dueña y el aislamiento entre cuentas. PGlite no prueba concurrencia real:
+-- el orden de locks se verifica leyendo el código de las funciones (caso 31.33) y el resto se razona
+-- por diseño (ver el encabezado de la 023). Casos 31.0 a 31.46.
+-- Datos propios: usuarios 31000000-0000-4000-8000-0000000000NN, cuentas «S31 ...», ids de Mercado Pago
+-- inventados (S31PLAN_*, S31COB_*, S31PAG_*) y el monto 1234.50.
+-- Los helpers _test_s31_* se caen al final (caso 31.35).
+-- ---------------------------------------------------------------------
+
+reset role;
+select set_config('request.jwt.claims', '', true);
+
+-- Ejecuta p_sql con un rol (y, si se pide, con la sesión de un usuario y su amr). Devuelve 'OK' o 'ERR|sqlstate|mensaje|detalle|pista'.
+create function public._test_s31_sql(p_rol text, p_uid text, p_sql text, p_amr jsonb default null)
+returns text language plpgsql as $$
+declare v_state text; v_msg text; v_det text; v_hint text;
+begin
+  perform set_config('request.jwt.claims',
+    case when p_uid is null then '' else
+      (jsonb_build_object('sub', p_uid, 'role', p_rol)
+        || case when p_amr is null then '{}'::jsonb else jsonb_build_object('amr', p_amr) end)::text end, true);
+  execute format('set local role %I', p_rol);
+  execute p_sql;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  return 'OK';
+exception when others then
+  get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text,
+                          v_det = pg_exception_detail, v_hint = pg_exception_hint;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  return 'ERR|' || v_state || '|' || v_msg || '|' || coalesce(v_det, '') || '|' || coalesce(v_hint, '');
+end;
+$$;
+
+-- Igual, pero p_sql es un select de UNA columna de texto y se devuelve ese valor ('(null)' si no hay fila o es NULL).
+create function public._test_s31_val(p_rol text, p_uid text, p_sql text, p_amr jsonb default null)
+returns text language plpgsql as $$
+declare v text; v_state text; v_msg text; v_det text; v_hint text;
+begin
+  perform set_config('request.jwt.claims',
+    case when p_uid is null then '' else
+      (jsonb_build_object('sub', p_uid, 'role', p_rol)
+        || case when p_amr is null then '{}'::jsonb else jsonb_build_object('amr', p_amr) end)::text end, true);
+  execute format('set local role %I', p_rol);
+  execute p_sql into v;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  return coalesce(v, '(null)');
+exception when others then
+  get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text,
+                          v_det = pg_exception_detail, v_hint = pg_exception_hint;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  return 'ERR|' || v_state || '|' || v_msg || '|' || coalesce(v_det, '') || '|' || coalesce(v_hint, '');
+end;
+$$;
+
+-- Lo que hace el servidor (service_role). Todas devuelven texto corto.
+create function public._test_s31_prep(p_uid text)
+returns text language sql as $$
+  select public._test_s31_val('service_role', null,
+    format($q$select concat_ws('|', monto, modo, coalesce(mp_plan_id, '-')) from public.cobro_preparar(%L)$q$, p_uid))
+$$;
+
+create function public._test_s31_guardar(p_uid text, p_monto numeric, p_modo text, p_plan text)
+returns text language sql as $$
+  select public._test_s31_val('service_role', null,
+    format($q$select concat_ws('|', mp_plan_id, guardado::text) from public.cobro_guardar_plan(%L, %L, %L, %L)$q$, p_uid, p_monto, p_modo, p_plan))
+$$;
+
+-- resultado|accion|estado|es_duplicado|cuenta_existe ; p_seg = segundos sobre una fecha base fija
+create function public._test_s31_cobro(p_cobro text, p_plan text, p_estado text, p_seg integer)
+returns text language sql as $$
+  select public._test_s31_val('service_role', null,
+    format($q$select concat_ws('|', resultado, accion, estado, es_duplicado::text, cuenta_existe::text) from public.cobro_registrar_cobro(%L, %L, %L, %L::timestamptz)$q$,
+      p_cobro, p_plan, p_estado, (timestamptz '2027-01-10 12:00:00+00' + make_interval(secs => p_seg))::text))
+$$;
+
+-- resultado|sumo_mes|motivo
+create function public._test_s31_pago(p_pago text, p_cobro text, p_monto numeric, p_moneda text, p_estado text, p_modo text, p_seg integer)
+returns text language sql as $$
+  select public._test_s31_val('service_role', null,
+    format($q$select concat_ws('|', resultado, sumo_mes::text, coalesce(motivo, '-')) from public.cobro_registrar_pago(%L, %L, %L, %L, %L, %L, %L::timestamptz)$q$,
+      p_pago, p_cobro, p_monto, p_moneda, p_estado, p_modo, (timestamptz '2027-01-10 12:00:00+00' + make_interval(secs => p_seg))::text))
+$$;
+
+-- Atajo: un pago aprobado, ARS, 1234.50.
+create function public._test_s31_pago_ok(p_pago text, p_cobro text, p_modo text, p_seg integer)
+returns text language sql as $$
+  select public._test_s31_pago(p_pago, p_cobro, 1234.50, 'ARS', 'approved', p_modo, p_seg)
+$$;
+
+-- cobro_estado de mi_suscripcion() para ese usuario ('-' si es NULL).
+create function public._test_s31_ms2(p_uid text)
+returns text language sql as $$
+  select public._test_s31_val('authenticated', p_uid,
+    $q$select coalesce(cobro_estado, '-') from public.mi_suscripcion()$q$)
+$$;
+
+-- resultado|accion|estado|es_duplicado|cuenta_existe|otro_cobro_id ('-' si NULL)
+create function public._test_s31_cobro2(p_cobro text, p_plan text, p_estado text, p_seg integer)
+returns text language sql as $$
+  select public._test_s31_val('service_role', null,
+    format($q$select concat_ws('|', resultado, accion, estado, es_duplicado::text, cuenta_existe::text, coalesce(otro_cobro_id, '-')) from public.cobro_registrar_cobro(%L, %L, %L, %L::timestamptz)$q$,
+      p_cobro, p_plan, p_estado, (timestamptz '2027-01-10 12:00:00+00' + make_interval(secs => p_seg))::text))
+$$;
+
+-- precio|puede_pagar_automatico|cobro_automatico|intento_de_pago de mi_suscripcion() para ese usuario.
+create function public._test_s31_ms(p_uid text)
+returns text language sql as $$
+  select public._test_s31_val('authenticated', p_uid,
+    $q$select concat_ws('|', coalesce(precio_mensual::text, '-'), puede_pagar_automatico::text, cobro_automatico::text, intento_de_pago::text) from public.mi_suscripcion()$q$)
+$$;
+
+create function public._test_s31_pw(p_seg integer)
+returns jsonb language sql stable as $$
+  select jsonb_build_array(jsonb_build_object('method', 'password',
+    'timestamp', floor(extract(epoch from now()))::bigint - p_seg))
+$$;
+
+create function public._test_s31_cfg(p_modo text, p_precio numeric)
+returns void language plpgsql as $$
+begin
+  update elan_privado.cobro_config set modo = p_modo, precio_mensual = p_precio where id;
+end;
+$$;
+
+create function public._test_s31_fijar(p_tid uuid, p_fin_prueba timestamptz, p_pagado timestamptz)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  alter table public.suscripciones disable trigger trg_10_proteger_fin_prueba;
+  update public.suscripciones
+     set fin_prueba = p_fin_prueba, pagado_hasta = p_pagado,
+         estado = case when p_pagado is null then 'prueba' else 'pagada' end
+   where transportista_id = p_tid;
+  alter table public.suscripciones enable trigger trg_10_proteger_fin_prueba;
+end;
+$$;
+
+create function public._test_s31_ph(p_tid text)
+returns timestamptz language sql security definer set search_path = public, pg_temp as $$
+  select pagado_hasta from public.suscripciones where transportista_id = p_tid::uuid
+$$;
+
+create function public._test_s31_sit(p_tid text)
+returns text language sql security definer set search_path = public, pg_temp as $$
+  select c.situacion from public.suscripciones s
+   cross join lateral public.suscripcion_calcular(s.fin_prueba, s.pagado_hasta, now()) c
+   where s.transportista_id = p_tid::uuid
+$$;
+
+-- fin del día de Buenos Aires de (p_ts + 1 mes), escrito de forma independiente a la de la 020.
+create function public._test_s31_mas_un_mes(p_ts timestamptz)
+returns timestamptz language sql as $$
+  select ((((p_ts at time zone 'America/Argentina/Buenos_Aires') + interval '1 month')::date + 1)::timestamp
+          at time zone 'America/Argentina/Buenos_Aires') - interval '1 microsecond'
+$$;
+
+create function public._test_s31_n(p_sql text)
+returns bigint language plpgsql as $$
+declare v bigint;
+begin
+  execute p_sql into v;
+  return v;
+end;
+$$;
+
+-- Una cuenta de prueba (usuario + alta real). Guarda s31_u<n> y s31_t<n>.
+create function public._test_s31_cuenta(p_n integer, p_email text, p_nombre text)
+returns text language plpgsql as $$
+declare v_uid uuid := ('31000000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid; v_tid uuid; v_r text;
+begin
+  insert into auth.users (instance_id, id, aud, role, email)
+  values ('00000000-0000-0000-0000-000000000000', v_uid, 'authenticated', 'authenticated', p_email);
+  v_r := public._test_s31_sql('authenticated', v_uid::text, format('select public.create_transportista(%L)', p_nombre));
+  if v_r <> 'OK' then raise exception 'alta falló: %', v_r; end if;
+  select transportista_id into v_tid from public.miembros where user_id = v_uid;
+  perform public._test_set('s31_u' || p_n, v_uid::text);
+  perform public._test_set('s31_t' || p_n, v_tid::text);
+  return v_uid::text;
+end;
+$$;
+
+-- Una cuenta con su plan y un cobro ya guardados (como postgres; para armar rápido los casos de fechas y modos).
+create function public._test_s31_cuenta_con_cobro(p_n integer, p_email text, p_nombre text, p_modo text, p_cobro_estado text)
+returns void language plpgsql as $$
+declare v_plan bigint; v_tid uuid;
+begin
+  perform public._test_s31_cuenta(p_n, p_email, p_nombre);
+  v_tid := (public._test_get('s31_t' || p_n))::uuid;
+  insert into elan_privado.mp_planes (transportista_id, monto, modo, mp_plan_id)
+  values (v_tid, 1234.50, p_modo, 'S31PLAN_N' || p_n) returning id into v_plan;
+  insert into elan_privado.mp_cobros (mp_cobro_id, plan_id, transportista_id, estado, mp_modificado_at)
+  values ('S31COB_N' || p_n, v_plan, v_tid, p_cobro_estado, timestamptz '2027-01-10 12:00:00+00');
+end;
+$$;
+
+-- Cuentas: A (flujo principal), B (otra cuenta), C (se borra con y sin cobro), D (se borra sin cobro),
+-- E (matriz de modos), F (usuario sin cuenta), G (la dueña de la plataforma, con cuenta).
+select public._test_s31_cuenta(1, 'a31@test.elan', 'S31 A');
+select public._test_s31_cuenta(2, 'b31@test.elan', 'S31 B');
+select public._test_s31_cuenta(3, 'c31@test.elan', 'S31 C');
+select public._test_s31_cuenta(4, 'd31@test.elan', 'S31 D');
+select public._test_s31_cuenta(8, 'duena31@test.elan', 'S31 Duena');
+select public._test_set('s31_u9', '31000000-0000-4000-8000-000000000009');
+insert into auth.users (instance_id, id, aud, role, email)
+values ('00000000-0000-0000-0000-000000000000', (public._test_get('s31_u9'))::uuid, 'authenticated', 'authenticated', 'sincuenta31@test.elan');
+update auth.users set raw_app_meta_data = '{"elan_admin": true}'::jsonb where id = (public._test_get('s31_u8'))::uuid;
+
+-- 31.0 Inerte al aplicarse: config apagado y sin precio, tablas vacías, y mi_suscripcion() sin cambios visibles
+do $$
+declare
+  c_caso constant text := '31.0 Inerte al aplicarse: cobro_config tiene UNA fila en apagado y sin precio; las 4 tablas de cobros están vacías; con modo apagado mi_suscripcion() da precio NULL, no se puede pagar automático, no hay cobro ni intento (también para la dueña); los campos viejos de mi_suscripcion() siguen igual';
+  v_n int; v_modo text; v_precio numeric; v_tot bigint; v_a text; v_g text; v_viejo text;
+begin
+  select count(*), min(modo), min(precio_mensual) into v_n, v_modo, v_precio from elan_privado.cobro_config;
+  v_tot := (select count(*) from elan_privado.mp_planes) + (select count(*) from elan_privado.mp_cobros)
+         + (select count(*) from elan_privado.mp_pagos) + (select count(*) from elan_privado.mp_eventos);
+  v_a := public._test_s31_ms(public._test_get('s31_u1'));
+  v_g := public._test_s31_ms(public._test_get('s31_u8'));
+  v_viejo := public._test_s31_val('authenticated', public._test_get('s31_u1'),
+    $q$select concat_ws('|', situacion, estado, puede_escribir::text, sin_prueba::text) from public.mi_suscripcion()$q$);
+  perform public._test_chk(c_caso,
+    v_n = 1 and v_modo = 'apagado' and v_precio is null and v_tot = 0
+      and v_a = '-|false|false|false' and v_g = '-|false|false|false' and v_viejo = 'prueba|prueba|true|false',
+    format('filas=%s modo=%s precio=%s | filas en tablas=%s | A=%s | dueña=%s | viejo=%s', v_n, v_modo, v_precio, v_tot, v_a, v_g, v_viejo));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.1 Las tablas: RLS, sin policies, sin permisos de ningún tipo para la API, con comentario
+do $$
+declare
+  c_caso constant text := '31.1 Las 5 tablas nuevas de elan_privado: RLS activo, cero policies, comentario; public, anon y authenticated sin ningún permiso (ni tabla, ni columna, ni secuencia); leer, escribir o borrar con el token de un usuario o como anon da 42501';
+  v_tablas text; v_rls int; v_pol int; v_com int; v_priv boolean := false; v_mal text := ''; r record; v_res text; t text;
+begin
+  select string_agg(c.relname, ',' order by c.relname), count(*) filter (where c.relrowsecurity),
+         count(*) filter (where obj_description(c.oid, 'pg_class') is not null)
+    into v_tablas, v_rls, v_com
+    from pg_class c
+   where c.relnamespace = 'elan_privado'::regnamespace and c.relkind = 'r'
+     and c.relname in ('cobro_config', 'mp_planes', 'mp_cobros', 'mp_pagos', 'mp_eventos');
+  select count(*) into v_pol from pg_policies where schemaname = 'elan_privado' and tablename in ('cobro_config', 'mp_planes', 'mp_cobros', 'mp_pagos', 'mp_eventos');
+  for r in select unnest(array['cobro_config', 'mp_planes', 'mp_cobros', 'mp_pagos', 'mp_eventos']) as n loop
+    t := 'elan_privado.' || r.n;
+    if has_table_privilege('anon', t, 'select,insert,update,delete,truncate,references,trigger')
+       or has_table_privilege('authenticated', t, 'select,insert,update,delete,truncate,references,trigger')
+       or has_table_privilege('public', t, 'select,insert,update,delete,truncate,references,trigger')
+       or has_any_column_privilege('anon', t, 'select,insert,update,references')
+       or has_any_column_privilege('authenticated', t, 'select,insert,update,references') then
+      v_priv := true; v_mal := v_mal || r.n || ' ';
+    end if;
+    v_res := public._test_s31_sql('authenticated', public._test_get('s31_u1'), 'select count(*) from ' || t);
+    if v_res not like 'ERR|42501|%' then v_mal := v_mal || '[leer ' || r.n || ': ' || v_res || '] '; end if;
+    v_res := public._test_s31_sql('authenticated', public._test_get('s31_u1'), 'delete from ' || t || ' where false');
+    if v_res not like 'ERR|42501|%' then v_mal := v_mal || '[borrar ' || r.n || ': ' || v_res || '] '; end if;
+    v_res := public._test_s31_sql('anon', null, 'select count(*) from ' || t);
+    if v_res not like 'ERR|42501|%' then v_mal := v_mal || '[anon leer ' || r.n || ': ' || v_res || '] '; end if;
+  end loop;
+  v_res := public._test_s31_sql('authenticated', public._test_get('s31_u1'), $q$insert into elan_privado.mp_pagos (mp_pago_id) values ('X')$q$);
+  if v_res not like 'ERR|42501|%' then v_mal := v_mal || '[insertar: ' || v_res || '] '; end if;
+  v_res := public._test_s31_sql('authenticated', public._test_get('s31_u1'), $q$update elan_privado.cobro_config set modo = 'real' where id$q$);
+  if v_res not like 'ERR|42501|%' then v_mal := v_mal || '[actualizar config: ' || v_res || '] '; end if;
+  if has_sequence_privilege('authenticated', 'elan_privado.mp_planes_id_seq', 'usage,select,update')
+     or has_sequence_privilege('anon', 'elan_privado.mp_cobros_id_seq', 'usage,select,update')
+     or has_sequence_privilege('authenticated', 'elan_privado.mp_eventos_id_seq', 'usage,select,update') then
+    v_mal := v_mal || '[secuencias] ';
+  end if;
+  perform public._test_chk(c_caso,
+    v_tablas = 'cobro_config,mp_cobros,mp_eventos,mp_pagos,mp_planes' and v_rls = 5 and v_pol = 0 and v_com = 5 and not v_priv and v_mal = '',
+    format('tablas=%s RLS=%s policies=%s comentadas=%s permisos=%s problemas=[%s]', v_tablas, v_rls, v_pol, v_com, v_priv, v_mal));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.2 Inventario de restricciones, índices y triggers (si alguien agrega o saca uno, hay que verlo)
+do $$
+declare
+  c_caso constant text := '31.2 Inventario de restricciones, índices y triggers de las 5 tablas: exactamente las acordadas (únicos por id de Mercado Pago y por tipo+id+estado, único parcial de un cobro vivo no duplicado por cuenta, único por cuenta+monto+modo, CHECK de una fila y de precio con modo activo), solo 2 FK internas y NINGUNA hacia public ni auth (las tablas sobreviven al borrado de la cuenta)';
+  v_con text; v_idx text; v_trg text; v_fk text; v_parcial text; v_gen text; v_ppl text; v_cols_pl text;
+begin
+  select string_agg(c.conrelid::regclass::text || '.' || c.conname, ',' order by c.conrelid::regclass::text, c.conname) into v_con
+    from pg_constraint c
+   where c.connamespace = 'elan_privado'::regnamespace
+     and c.conrelid::regclass::text in ('elan_privado.cobro_config', 'elan_privado.mp_planes', 'elan_privado.mp_cobros', 'elan_privado.mp_pagos', 'elan_privado.mp_eventos')
+     and c.contype in ('p', 'u', 'c', 'f');
+  select string_agg(i.tablename || '.' || i.indexname, ',' order by i.tablename, i.indexname) into v_idx
+    from pg_indexes i where i.schemaname = 'elan_privado' and i.tablename in ('cobro_config', 'mp_planes', 'mp_cobros', 'mp_pagos', 'mp_eventos');
+  select string_agg(c.relname || '.' || t.tgname, ',' order by c.relname, t.tgname) into v_trg
+    from pg_trigger t join pg_class c on c.oid = t.tgrelid
+   where not t.tgisinternal and c.relnamespace = 'elan_privado'::regnamespace and c.relname in ('cobro_config', 'mp_planes', 'mp_cobros', 'mp_pagos', 'mp_eventos');
+  select string_agg(c.conrelid::regclass::text || '->' || c.confrelid::regclass::text, ',' order by c.conrelid::regclass::text) into v_fk
+    from pg_constraint c
+   where c.contype = 'f' and c.conrelid::regclass::text in ('elan_privado.cobro_config', 'elan_privado.mp_planes', 'elan_privado.mp_cobros', 'elan_privado.mp_pagos', 'elan_privado.mp_eventos');
+  select pg_get_indexdef(i.indexrelid) into v_parcial from pg_index i where i.indexrelid = 'elan_privado.mp_cobros_un_vivo_por_cuenta_idx'::regclass;
+  select string_agg(a.attname || '=' || pg_get_expr(d.adbin, d.adrelid), '|' order by a.attnum) into v_gen
+    from pg_attribute a join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+   where a.attrelid = 'elan_privado.mp_cobros'::regclass and a.attgenerated = 's';
+  select pg_get_indexdef('elan_privado.mp_planes_cuenta_monto_modo_key'::regclass) into v_ppl;
+  select string_agg(a.attname, ',' order by a.attnum) into v_cols_pl from pg_attribute a where a.attrelid = 'elan_privado.mp_planes'::regclass and a.attnum > 0 and not a.attisdropped and a.attname = 'retirado_at';
+  perform public._test_chk(c_caso,
+    v_con = $c$elan_privado.cobro_config.cobro_config_activo_chk,elan_privado.cobro_config.cobro_config_modo_chk,elan_privado.cobro_config.cobro_config_pkey,elan_privado.cobro_config.cobro_config_precio_chk,elan_privado.cobro_config.cobro_config_una_fila_chk,elan_privado.mp_cobros.mp_cobros_estado_chk,elan_privado.mp_cobros.mp_cobros_mp_cobro_id_chk,elan_privado.mp_cobros.mp_cobros_mp_cobro_id_key,elan_privado.mp_cobros.mp_cobros_pkey,elan_privado.mp_cobros.mp_cobros_plan_id_fkey,elan_privado.mp_eventos.mp_eventos_estado_chk,elan_privado.mp_eventos.mp_eventos_mp_id_chk,elan_privado.mp_eventos.mp_eventos_pkey,elan_privado.mp_eventos.mp_eventos_tipo_chk,elan_privado.mp_eventos.mp_eventos_tipo_id_estado_key,elan_privado.mp_pagos.mp_pagos_cobro_id_fkey,elan_privado.mp_pagos.mp_pagos_estado_chk,elan_privado.mp_pagos.mp_pagos_modo_chk,elan_privado.mp_pagos.mp_pagos_moneda_chk,elan_privado.mp_pagos.mp_pagos_monto_chk,elan_privado.mp_pagos.mp_pagos_motivo_chk,elan_privado.mp_pagos.mp_pagos_mp_pago_id_chk,elan_privado.mp_pagos.mp_pagos_pkey,elan_privado.mp_pagos.mp_pagos_suma_chk,elan_privado.mp_planes.mp_planes_intentos_chk,elan_privado.mp_planes.mp_planes_modo_chk,elan_privado.mp_planes.mp_planes_monto_chk,elan_privado.mp_planes.mp_planes_mp_plan_id_chk,elan_privado.mp_planes.mp_planes_mp_plan_id_key,elan_privado.mp_planes.mp_planes_pkey$c$
+      and v_idx = $c$cobro_config.cobro_config_pkey,mp_cobros.mp_cobros_cuenta_idx,mp_cobros.mp_cobros_mp_cobro_id_key,mp_cobros.mp_cobros_pkey,mp_cobros.mp_cobros_un_vivo_por_cuenta_idx,mp_eventos.mp_eventos_pkey,mp_eventos.mp_eventos_tipo_id_estado_key,mp_pagos.mp_pagos_pkey,mp_planes.mp_planes_cuenta_monto_modo_key,mp_planes.mp_planes_mp_plan_id_key,mp_planes.mp_planes_pkey$c$
+      and v_trg = $c$cobro_config.trg_10_no_borrar,cobro_config.trg_11_no_vaciar,cobro_config.trg_30_set_updated_at,mp_cobros.trg_10_proteger,mp_cobros.trg_20_no_borrar,mp_cobros.trg_21_no_vaciar,mp_cobros.trg_30_set_updated_at,mp_eventos.trg_10_solo_agregar,mp_eventos.trg_11_solo_agregar_vaciar,mp_pagos.trg_10_proteger,mp_pagos.trg_20_no_borrar,mp_pagos.trg_21_no_vaciar,mp_pagos.trg_30_set_updated_at,mp_planes.trg_10_proteger,mp_planes.trg_20_no_borrar,mp_planes.trg_21_no_vaciar,mp_planes.trg_30_set_updated_at$c$
+      and v_fk = 'elan_privado.mp_cobros->elan_privado.mp_planes,elan_privado.mp_pagos->elan_privado.mp_cobros'
+      and v_ppl like '%UNIQUE%(transportista_id, monto, modo)%WHERE%retirado_at IS NULL%' and v_cols_pl = 'retirado_at'
+      and v_parcial like '%UNIQUE%(transportista_id)%WHERE%activo%AND%NOT es_duplicado%' and v_parcial not like '%WHERE%vivo%'
+      and v_gen like 'vivo=%pending%authorized%paused%|activo=%authorized%paused%' and v_gen not like 'vivo=%|activo=%pending%',
+    format('restricciones=%s | índices=%s | triggers=%s | FK=%s | parcial=%s | generadas=%s', v_con, v_idx, v_trg, v_fk, v_parcial, v_gen));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.3 cobro_config: una sola fila y no se sale de apagado sin precio
+do $$
+declare
+  c_caso constant text := '31.3 cobro_config: una sola fila (otra fila, id falso, borrar y vaciar dan error); modo inválido, precio cero o negativo dan 23514; salir de apagado (prueba o real) sin precio da 23514 también con precio NULL; apagado sin precio y prueba o real con precio positivo andan; updated_at se mueve';
+  v_a text; v_b text; v_c text; v_d text; v_e text; v_f text; v_g text; v_h text; v_i text; v_j text; v_k text; v_ok text;
+  v_antes timestamptz; v_despues timestamptz;
+begin
+  v_a := public._test_s31_sql('postgres', null, $q$insert into elan_privado.cobro_config (id, modo) values (false, 'apagado')$q$);
+  v_b := public._test_s31_sql('postgres', null, $q$insert into elan_privado.cobro_config (id, modo) values (true, 'apagado')$q$);
+  v_c := public._test_s31_sql('postgres', null, $q$delete from elan_privado.cobro_config where id$q$);
+  v_d := public._test_s31_sql('postgres', null, $q$truncate elan_privado.cobro_config$q$);
+  v_e := public._test_s31_sql('postgres', null, $q$update elan_privado.cobro_config set modo = 'otro' where id$q$);
+  v_f := public._test_s31_sql('postgres', null, $q$update elan_privado.cobro_config set precio_mensual = 0 where id$q$);
+  v_g := public._test_s31_sql('postgres', null, $q$update elan_privado.cobro_config set precio_mensual = -5 where id$q$);
+  v_h := public._test_s31_sql('postgres', null, $q$update elan_privado.cobro_config set modo = 'prueba' where id$q$);
+  v_i := public._test_s31_sql('postgres', null, $q$update elan_privado.cobro_config set modo = 'real' where id$q$);
+  v_j := public._test_s31_sql('postgres', null, $q$update elan_privado.cobro_config set modo = 'real', precio_mensual = null where id$q$);
+  select updated_at into v_antes from elan_privado.cobro_config;
+  perform pg_sleep(0.01);
+  v_k := public._test_s31_sql('postgres', null, $q$update elan_privado.cobro_config set precio_mensual = 1234.50 where id$q$);
+  v_ok := public._test_s31_sql('postgres', null, $q$update elan_privado.cobro_config set modo = 'prueba' where id$q$)
+       || public._test_s31_sql('postgres', null, $q$update elan_privado.cobro_config set modo = 'real' where id$q$)
+       || public._test_s31_sql('postgres', null, $q$update elan_privado.cobro_config set modo = 'apagado' where id$q$);
+  select updated_at into v_despues from elan_privado.cobro_config;
+  perform public._test_s31_cfg('apagado', null);
+  perform public._test_chk(c_caso,
+    v_a like 'ERR|23514|%' and v_b like 'ERR|23505|%' and v_c like 'ERR|42501|%' and v_d like 'ERR|42501|%'
+      and v_e like 'ERR|23514|%' and v_f like 'ERR|23514|%' and v_g like 'ERR|23514|%'
+      and v_h like 'ERR|23514|%' and v_i like 'ERR|23514|%' and v_j like 'ERR|23514|%' and v_k = 'OK'
+      and v_ok = 'OKOKOK' and v_despues > v_antes
+      and (select count(*) from elan_privado.cobro_config) = 1
+      and (select modo from elan_privado.cobro_config) = 'apagado' and (select precio_mensual from elan_privado.cobro_config) is null,
+    format('id falso=%s | otra fila=%s | borrar=%s | vaciar=%s | modo malo=%s | precio 0=%s | negativo=%s | prueba sin precio=%s | real sin precio=%s | real con NULL=%s | precio ok=%s | modos=%s | updated_at %s -> %s',
+      v_a, v_b, v_c, v_d, v_e, v_f, v_g, v_h, v_i, v_j, v_k, v_ok, v_antes, v_despues));
+exception when others then
+  perform public._test_s31_cfg('apagado', null);
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.4 Contrato de las funciones (firmas, retorno, SECURITY DEFINER, search_path, comentario, permisos)
+do $$
+declare
+  c_caso constant text := '31.4 Contrato exacto de las funciones: las 6 cobro_* (parámetros y columnas devueltas acordados, SECURITY DEFINER, search_path = public, comentario, EXECUTE SOLO para service_role: ni anon, authenticated ni public), admin_cobros_con_problemas (solo authenticated, y que rechaza a quien no es la dueña), y los helpers fn_cobro_* y fn_mp_* sin EXECUTE para anon, authenticated ni public y con search_path fijo; no existe ninguna función para devolver dinero';
+  v_mal text := '';
+  r record;
+  v_helpers int; v_devolver int; v_inventario text;
+begin
+  for r in
+    select * from (values
+      ('cobro_preparar', 'p_user_id uuid', 'TABLE(monto numeric, modo text, mp_plan_id text)'),
+      ('cobro_guardar_plan', 'p_user_id uuid, p_monto numeric, p_modo text, p_mp_plan_id text', 'TABLE(mp_plan_id text, guardado boolean)'),
+      ('cobro_registrar_cobro', 'p_mp_cobro_id text, p_mp_plan_id text, p_estado text, p_mp_modificado_at timestamp with time zone', 'TABLE(resultado text, accion text, transportista_id uuid, estado text, es_duplicado boolean, cuenta_existe boolean, otro_cobro_id text)'),
+      ('cobro_registrar_pago', 'p_mp_pago_id text, p_mp_cobro_id text, p_monto numeric, p_moneda text, p_estado text, p_modo text, p_mp_modificado_at timestamp with time zone, p_mp_pagado_at timestamp with time zone DEFAULT NULL::timestamp with time zone', 'TABLE(resultado text, sumo_mes boolean, motivo text, transportista_id uuid, pagado_hasta timestamp with time zone)'),
+      ('cobro_para_cancelar', 'p_user_id uuid', 'text'),
+      ('cobro_retirar_plan', 'p_mp_plan_id text', 'boolean')
+    ) as t(nombre, args, resultado)
+  loop
+    if not exists (
+      select 1 from pg_proc p
+       where p.pronamespace = 'public'::regnamespace and p.proname = r.nombre
+         and pg_get_function_arguments(p.oid) = r.args and pg_get_function_result(p.oid) = r.resultado
+         and p.prosecdef and coalesce(p.proconfig::text like '%search_path=public%', false)
+         and obj_description(p.oid, 'pg_proc') is not null
+         and has_function_privilege('service_role', p.oid, 'execute')
+         and not has_function_privilege('authenticated', p.oid, 'execute')
+         and not has_function_privilege('anon', p.oid, 'execute')
+         and not has_function_privilege('public', p.oid, 'execute')) then
+      v_mal := v_mal || r.nombre || ' ';
+    end if;
+  end loop;
+  if not exists (
+    select 1 from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and p.proname = 'admin_cobros_con_problemas'
+       and pg_get_function_arguments(p.oid) = ''
+       and pg_get_function_result(p.oid) = 'TABLE(mp_pago_id text, tipo_problema text, estado text, motivo text, monto numeric, moneda text, modo text, transportista_id uuid, nombre text, cuenta_existe boolean, sumo_mes boolean, creado_at timestamp with time zone)'
+       and p.prosecdef and coalesce(p.proconfig::text like '%search_path=public%', false)
+       and obj_description(p.oid, 'pg_proc') is not null
+       and has_function_privilege('authenticated', p.oid, 'execute')
+       and not has_function_privilege('anon', p.oid, 'execute')
+       and not has_function_privilege('public', p.oid, 'execute')) then
+    v_mal := v_mal || 'admin_cobros_con_problemas ';
+  end if;
+  select count(*) into v_helpers from pg_proc p
+   where p.pronamespace = 'public'::regnamespace
+     and p.proname in ('fn_cobro_es_admin', 'fn_cobro_bloquear', 'fn_cobro_vista', 'fn_mp_proteger_datos', 'fn_mp_planes_proteger', 'fn_mp_cobros_proteger', 'fn_mp_pagos_proteger')
+     and coalesce(p.proconfig::text like '%search_path=public%', false)
+     and not has_function_privilege('authenticated', p.oid, 'execute')
+     and not has_function_privilege('anon', p.oid, 'execute')
+     and not has_function_privilege('public', p.oid, 'execute');
+  select count(*) into v_devolver from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proname ~* '^(cobro|fn_cobro|fn_mp|admin_|mp_).*(devol|reembols|refund|reintegr|contracarg)';
+  select string_agg(p.proname, ',' order by p.proname) into v_inventario from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and (p.proname like 'cobro\_%' or p.proname like 'fn\_cobro\_%' or p.proname like 'fn\_mp\_%');
+  perform public._test_chk(c_caso,
+    v_mal = '' and v_helpers = 7 and v_devolver = 0
+      and v_inventario = 'cobro_guardar_plan,cobro_para_cancelar,cobro_preparar,cobro_registrar_cobro,cobro_registrar_pago,cobro_retirar_plan,fn_cobro_bloquear,fn_cobro_es_admin,fn_cobro_vista,fn_mp_cobros_proteger,fn_mp_pagos_proteger,fn_mp_planes_proteger,fn_mp_proteger_datos',
+    format('funciones con algún problema: [%s] | helpers ok=%s de 7 | funciones de devolver=%s | inventario=%s', v_mal, v_helpers, v_devolver, v_inventario));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.5 Ni anon ni authenticated pueden ejecutar nada del cobro (ni los helpers)
+do $$
+declare
+  c_caso constant text := '31.5 Como authenticated y como anon, ninguna cobro_* ni helper (fn_cobro_*) se puede ejecutar: todas dan 42501 (permission denied), incluso pasando el id de su propio usuario; un usuario no puede anotar ni leer el cobro de nadie';
+  v_mal text := ''; v_res text; v_uid text := public._test_get('s31_u1'); r record; v_rol text;
+begin
+  for r in
+    select * from (values
+      ('cobro_preparar', format('select * from public.cobro_preparar(%L)', public._test_get('s31_u1'))),
+      ('cobro_guardar_plan', format($q$select * from public.cobro_guardar_plan(%L, 1234.50, 'real', 'S31PLAN_X')$q$, public._test_get('s31_u1'))),
+      ('cobro_registrar_cobro', $q$select * from public.cobro_registrar_cobro('S31COB_X', 'S31PLAN_X', 'authorized', now())$q$),
+      ('cobro_registrar_pago', $q$select * from public.cobro_registrar_pago('S31PAG_X', 'S31COB_X', 1234.50, 'ARS', 'approved', 'real', now())$q$),
+      ('cobro_para_cancelar', format('select public.cobro_para_cancelar(%L)', public._test_get('s31_u1'))),
+      ('fn_cobro_es_admin', format('select public.fn_cobro_es_admin(%L)', public._test_get('s31_u1'))),
+      ('fn_cobro_bloquear', format('select public.fn_cobro_bloquear(%L)', public._test_get('s31_t1'))),
+      ('fn_cobro_vista', format('select * from public.fn_cobro_vista(%L, %L)', public._test_get('s31_t1'), public._test_get('s31_u1')))
+    ) as t(nombre, sql)
+  loop
+    foreach v_rol in array array['authenticated', 'anon'] loop
+      v_res := public._test_s31_sql(v_rol, case when v_rol = 'anon' then null else v_uid end, r.sql);
+      if v_res not like 'ERR|42501|%' then v_mal := v_mal || format('[%s como %s: %s] ', r.nombre, v_rol, v_res); end if;
+    end loop;
+  end loop;
+  perform public._test_chk(c_caso, v_mal = '' and (select count(*) from elan_privado.mp_planes) = 0, format('problemas: %s', v_mal));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.6 Funciones del panel de la dueña: solo ella
+do $$
+declare
+  c_caso constant text := '31.6 admin_cobros_con_problemas() y admin_listar_suscripciones() rechazan a quien no es la dueña (42501 con el mensaje de las otras admin_*), tanto a un usuario común como a una cuenta B; anon no puede ni ejecutarlas; la dueña sí y ve filas de varias cuentas';
+  v_a text; v_b text; v_c text; v_d text; v_e text; v_f text; v_n bigint;
+begin
+  v_a := public._test_s31_sql('authenticated', public._test_get('s31_u1'), 'select * from public.admin_cobros_con_problemas()');
+  v_b := public._test_s31_sql('authenticated', public._test_get('s31_u2'), 'select * from public.admin_cobros_con_problemas()');
+  v_c := public._test_s31_sql('authenticated', public._test_get('s31_u1'), 'select * from public.admin_listar_suscripciones()');
+  v_d := public._test_s31_sql('anon', null, 'select * from public.admin_cobros_con_problemas()');
+  v_e := public._test_s31_sql('anon', null, 'select * from public.admin_listar_suscripciones()');
+  v_f := public._test_s31_sql('authenticated', public._test_get('s31_u8'), 'select * from public.admin_cobros_con_problemas()');
+  v_n := (select (public._test_s31_val('authenticated', public._test_get('s31_u8'), 'select count(*)::text from public.admin_listar_suscripciones()')))::bigint;
+  perform public._test_chk(c_caso,
+    v_a = 'ERR|42501|No tienes permiso para esta operación||' and v_b = 'ERR|42501|No tienes permiso para esta operación||'
+      and v_c = 'ERR|42501|No tienes permiso para esta operación||'
+      and v_d like 'ERR|42501|%' and v_e like 'ERR|42501|%' and v_f = 'OK' and v_n >= 6,
+    format('usuario A problemas=%s | usuario B problemas=%s | usuario A listar=%s | anon problemas=%s | anon listar=%s | dueña problemas=%s | dueña ve %s cuentas', v_a, v_b, v_c, v_d, v_e, v_f, v_n));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.7 Columnas con permiso de UPDATE para authenticated: que una columna nueva no quede libre en solo lectura
+do $$
+declare
+  c_caso constant text := '31.7 Columnas con permiso de UPDATE para authenticated (que una columna nueva no quede libre en solo lectura sin que nadie lo note): transportistas = {nombre}; miembros = {tema, color_acento, camion_activo_id, tour_version_vista}; y sin UPDATE de tabla entera';
+  v_t text[]; v_m text[]; v_tt boolean; v_tm boolean;
+begin
+  select array_agg(a.attname::text order by a.attname) into v_t from pg_attribute a
+   where a.attrelid = 'public.transportistas'::regclass and a.attnum > 0 and not a.attisdropped
+     and has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE');
+  select array_agg(a.attname::text order by a.attname) into v_m from pg_attribute a
+   where a.attrelid = 'public.miembros'::regclass and a.attnum > 0 and not a.attisdropped
+     and has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE');
+  v_tt := has_table_privilege('authenticated', 'public.transportistas', 'UPDATE');
+  v_tm := has_table_privilege('authenticated', 'public.miembros', 'UPDATE');
+  perform public._test_chk(c_caso,
+    v_t = array['nombre']::text[] and v_m = array['camion_activo_id', 'color_acento', 'tema', 'tour_version_vista']::text[]
+      and v_tt is false and v_tm is false,
+    format('transportistas=%s | miembros=%s | tabla transportistas=%s | tabla miembros=%s', v_t, v_m, v_tt, v_tm));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.8 cobro_preparar: errores claros y distintos
+do $$
+declare
+  c_caso constant text := '31.8 cobro_preparar, errores distintos y claros: usuario NULL 22023; usuario sin cuenta PT404 sin_cuenta (primero); con modo apagado PT503 cobro_apagado; con modo prueba y un usuario que no es la dueña PT423 cobro_en_prueba (aunque tenga cuenta); y no deja nada anotado';
+  v_a text; v_b text; v_c text; v_d text; v_e text; v_f text; v_n bigint;
+begin
+  v_a := public._test_s31_val('service_role', null, 'select monto::text from public.cobro_preparar(null)');
+  v_b := public._test_s31_prep(public._test_get('s31_u9'));
+  v_c := public._test_s31_prep(public._test_get('s31_u1'));
+  v_d := public._test_s31_prep('31000000-0000-4000-8000-0000000000ff');
+  perform public._test_s31_cfg('prueba', 1234.50);
+  v_e := public._test_s31_prep(public._test_get('s31_u1'));
+  v_f := public._test_s31_prep(public._test_get('s31_u2'));
+  v_n := (select count(*) from elan_privado.mp_planes);
+  perform public._test_chk(c_caso,
+    v_a like 'ERR|22023|%' and v_b like 'ERR|PT404|sin_cuenta|%' and v_c like 'ERR|PT503|cobro_apagado|%' and v_d like 'ERR|PT404|sin_cuenta|%'
+      and v_e like 'ERR|PT423|cobro_en_prueba|%' and v_f like 'ERR|PT423|cobro_en_prueba|%' and v_n = 0,
+    format('NULL=%s | sin cuenta=%s | apagado=%s | usuario inexistente=%s | prueba A=%s | prueba B=%s | planes anotados=%s', v_a, v_b, v_c, v_d, v_e, v_f, v_n));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.9 cobro_preparar: en prueba solo la dueña; anota el intento aunque el plan todavía no exista
+do $$
+declare
+  c_caso constant text := '31.9 cobro_preparar en modo prueba con la dueña: devuelve monto 1234.50, modo prueba y plan NULL; ANOTA el intento aunque el plan todavía no exista (una fila con mp_plan_id NULL, intentos 1); repetirlo no crea otra fila sino que suma intentos; con modo real una cuenta común recibe monto y modo real';
+  v_a text; v_b text; v_c text; v_n bigint; v_int1 int; v_int2 int; v_plan text; v_d text; v_filas bigint;
+begin
+  v_a := public._test_s31_prep(public._test_get('s31_u8'));
+  select intentos, mp_plan_id into v_int1, v_plan from elan_privado.mp_planes where transportista_id = (public._test_get('s31_t8'))::uuid;
+  v_b := public._test_s31_prep(public._test_get('s31_u8'));
+  select intentos into v_int2 from elan_privado.mp_planes where transportista_id = (public._test_get('s31_t8'))::uuid;
+  v_n := (select count(*) from elan_privado.mp_planes where transportista_id = (public._test_get('s31_t8'))::uuid);
+  perform public._test_s31_cfg('real', 1234.50);
+  v_c := public._test_s31_prep(public._test_get('s31_u1'));
+  v_d := public._test_s31_prep(public._test_get('s31_u8'));
+  v_filas := (select count(*) from elan_privado.mp_planes);
+  perform public._test_chk(c_caso,
+    v_a = '1234.50|prueba|-' and v_b = '1234.50|prueba|-' and v_int1 = 1 and v_int2 = 2 and v_n = 1 and v_plan is null
+      and v_c = '1234.50|real|-' and v_d = '1234.50|real|-' and v_filas = 3,
+    format('dueña prueba=%s y de nuevo=%s | intentos %s -> %s | filas de la dueña=%s | A en real=%s | dueña en real=%s | filas totales=%s', v_a, v_b, v_int1, v_int2, v_n, v_c, v_d, v_filas));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.10 cobro_guardar_plan
+do $$
+declare
+  c_caso constant text := '31.10 cobro_guardar_plan: guarda el plan en la fila anotada; es idempotente (el mismo plan dos veces no cambia nada); si otro pedido ya guardó OTRO plan devuelve el plan ganador con guardado = false y no pisa; sin intento anotado lo anota igual; después cobro_preparar devuelve el plan; un plan que ya es de otra cuenta da 23505; datos inválidos 22023; usuario sin cuenta PT404';
+  v_a text; v_b text; v_c text; v_d text; v_e text; v_f text; v_g text; v_h text; v_i text; v_j text; v_k text; v_l text;
+  v_plan_db text; v_filas bigint;
+begin
+  v_a := public._test_s31_guardar(public._test_get('s31_u1'), 1234.50, 'real', 'S31PLAN_A');
+  v_b := public._test_s31_guardar(public._test_get('s31_u1'), 1234.50, 'real', 'S31PLAN_A');
+  v_c := public._test_s31_guardar(public._test_get('s31_u1'), 1234.50, 'real', 'S31PLAN_A_OTRO');
+  select mp_plan_id into v_plan_db from elan_privado.mp_planes where transportista_id = (public._test_get('s31_t1'))::uuid and modo = 'real';
+  v_filas := (select count(*) from elan_privado.mp_planes where transportista_id = (public._test_get('s31_t1'))::uuid);
+  v_d := public._test_s31_guardar(public._test_get('s31_u2'), 1234.50, 'real', 'S31PLAN_B');
+  v_e := public._test_s31_prep(public._test_get('s31_u2'));
+  v_f := public._test_s31_guardar(public._test_get('s31_u2'), 999.99, 'real', 'S31PLAN_A');
+  v_g := public._test_s31_guardar(public._test_get('s31_u1'), 0, 'real', 'S31PLAN_Z');
+  v_h := public._test_s31_guardar(public._test_get('s31_u1'), 1234.50, 'otro', 'S31PLAN_Z');
+  v_i := public._test_s31_guardar(public._test_get('s31_u1'), 1234.50, 'real', 'plan con espacios');
+  v_j := public._test_s31_guardar(public._test_get('s31_u9'), 1234.50, 'real', 'S31PLAN_Z');
+  v_k := public._test_s31_val('service_role', null, $q$select mp_plan_id from public.cobro_guardar_plan(null, 1234.50, 'real', 'S31PLAN_Z')$q$);
+  v_l := public._test_s31_prep(public._test_get('s31_u1'));
+  perform public._test_chk(c_caso,
+    v_a = 'S31PLAN_A|true' and v_b = 'S31PLAN_A|true' and v_c = 'S31PLAN_A|false' and v_plan_db = 'S31PLAN_A' and v_filas = 1
+      and v_d = 'S31PLAN_B|true' and v_e = '1234.50|real|S31PLAN_B' and v_f like 'ERR|23505|%'
+      and v_g like 'ERR|22023|%' and v_h like 'ERR|22023|%' and v_i like 'ERR|22023|%' and v_j like 'ERR|PT404|%' and v_k like 'ERR|22023|%'
+      and v_l = '1234.50|real|S31PLAN_A',
+    format('guardar=%s | otra vez=%s | otro plan=%s | en la base=%s (filas %s) | B sin intento previo=%s | preparar B=%s | plan de otra cuenta=%s | monto 0=%s | modo malo=%s | id con espacios=%s | sin cuenta=%s | NULL=%s | preparar A=%s',
+      v_a, v_b, v_c, v_plan_db, v_filas, v_d, v_e, v_f, v_g, v_h, v_i, v_j, v_k, v_l));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.11 Si cambia el precio, el plan es otro; el viejo no se toca
+do $$
+declare
+  c_caso constant text := '31.11 Cambia el precio: cobro_preparar anota y devuelve un plan NUEVO para el monto nuevo (la fila del monto viejo y su plan no se tocan); al volver al precio anterior, vuelve a devolver el plan de ese monto';
+  v_a text; v_b text; v_filas bigint;
+begin
+  perform public._test_s31_cfg('real', 2222.25);
+  v_a := public._test_s31_prep(public._test_get('s31_u1'));
+  v_filas := (select count(*) from elan_privado.mp_planes where transportista_id = (public._test_get('s31_t1'))::uuid);
+  perform public._test_s31_cfg('real', 1234.50);
+  v_b := public._test_s31_prep(public._test_get('s31_u1'));
+  perform public._test_chk(c_caso,
+    v_a = '2222.25|real|-' and v_filas = 2 and v_b = '1234.50|real|S31PLAN_A'
+      and (select mp_plan_id from elan_privado.mp_planes where transportista_id = (public._test_get('s31_t1'))::uuid and monto = 1234.50 and modo = 'real') = 'S31PLAN_A',
+    format('precio nuevo=%s | filas de A=%s | precio viejo otra vez=%s', v_a, v_filas, v_b));
+exception when others then
+  perform public._test_s31_cfg('real', 1234.50);
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.12 mi_suscripcion() en los tres modos
+do $$
+declare
+  c_caso constant text := '31.12 mi_suscripcion() en los tres modos: apagado = precio NULL y no se puede pagar (también para la dueña); prueba = solo la dueña ve el precio y puede pagar, el resto sigue sin precio; real = todos ven el precio y pueden pagar; un usuario sin cuenta no recibe filas; cada usuario ve solo lo suyo';
+  v_ap_a text; v_ap_g text; v_pr_a text; v_pr_b text; v_pr_g text; v_re_a text; v_re_c text; v_re_g text; v_sin text;
+begin
+  perform public._test_s31_cfg('apagado', null);
+  v_ap_a := public._test_s31_ms(public._test_get('s31_u1'));
+  v_ap_g := public._test_s31_ms(public._test_get('s31_u8'));
+  perform public._test_s31_cfg('prueba', 1234.50);
+  v_pr_a := public._test_s31_ms(public._test_get('s31_u1'));
+  v_pr_b := public._test_s31_ms(public._test_get('s31_u2'));
+  v_pr_g := public._test_s31_ms(public._test_get('s31_u8'));
+  perform public._test_s31_cfg('real', 1234.50);
+  v_re_a := public._test_s31_ms(public._test_get('s31_u1'));
+  v_re_c := public._test_s31_ms(public._test_get('s31_u3'));
+  v_re_g := public._test_s31_ms(public._test_get('s31_u8'));
+  v_sin := public._test_s31_ms(public._test_get('s31_u9'));
+  perform public._test_chk(c_caso,
+    v_ap_a = '-|false|false|true' and v_ap_g = '-|false|false|true'
+      and v_pr_a = '-|false|false|true' and v_pr_b = '-|false|false|true' and v_pr_g = '1234.50|true|false|true'
+      and v_re_a = '1234.50|true|false|true' and v_re_c = '1234.50|true|false|false' and v_re_g = '1234.50|true|false|true'
+      and v_sin = '(null)',
+    format('apagado A=%s dueña=%s | prueba A=%s B=%s dueña=%s | real A=%s C=%s dueña=%s | sin cuenta=%s', v_ap_a, v_ap_g, v_pr_a, v_pr_b, v_pr_g, v_re_a, v_re_c, v_re_g, v_sin));
+exception when others then
+  perform public._test_s31_cfg('real', 1234.50);
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.13 intento_de_pago: la ventana de 1 hora
+do $$
+declare
+  c_caso constant text := '31.13 intento_de_pago: es true si se abrió un pago hace menos de 1 hora (59 min sí, 61 min no, 2 horas no) y todavía no hay un cobro registrado; cobro_preparar lo vuelve a poner en true; una cuenta que nunca abrió un pago no lo tiene';
+  v_a text; v_b text; v_c text; v_d text; v_e text;
+begin
+  update elan_privado.mp_planes set ultimo_intento_at = now() - interval '59 minutes' where transportista_id = (public._test_get('s31_t1'))::uuid;
+  v_a := public._test_s31_ms(public._test_get('s31_u1'));
+  update elan_privado.mp_planes set ultimo_intento_at = now() - interval '61 minutes' where transportista_id = (public._test_get('s31_t1'))::uuid;
+  v_b := public._test_s31_ms(public._test_get('s31_u1'));
+  update elan_privado.mp_planes set ultimo_intento_at = now() - interval '2 hours' where transportista_id = (public._test_get('s31_t1'))::uuid;
+  v_c := public._test_s31_ms(public._test_get('s31_u1'));
+  perform public._test_s31_prep(public._test_get('s31_u1'));
+  v_d := public._test_s31_ms(public._test_get('s31_u1'));
+  v_e := public._test_s31_ms(public._test_get('s31_u3'));
+  perform public._test_chk(c_caso,
+    v_a = '1234.50|true|false|true' and v_b = '1234.50|true|false|false' and v_c = '1234.50|true|false|false'
+      and v_d = '1234.50|true|false|true' and v_e = '1234.50|true|false|false',
+    format('59 min=%s | 61 min=%s | 2 h=%s | tras preparar=%s | cuenta sin intentos=%s', v_a, v_b, v_c, v_d, v_e));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.14 cobro_registrar_cobro: ciclo de vida, desorden y plan desconocido
+do $$
+declare
+  c_caso constant text := '31.14 cobro_registrar_cobro: plan desconocido no rompe y devuelve plan_desconocido (sin guardar el cobro, solo el aviso); cobro nuevo = registrado; el mismo dato = sin_cambios; un dato más VIEJO se ignora (ignorado_viejo, no pisa); uno más nuevo actualiza (pending, authorized, paused, authorized); cancelado es final (ignorado_final); un cobro de otro plan da 22023; estado desconocido, id inválido o fecha NULL dan 22023; un cobro nuevo tras cancelar el anterior se registra como no duplicado';
+  v_a text; v_b text; v_c text; v_d text; v_e text; v_f text; v_g text; v_h text; v_i text; v_j text; v_k text; v_l text; v_m text; v_n text; v_o text;
+begin
+  v_a := public._test_s31_cobro('S31COB_U', 'S31PLAN_NOEXISTE', 'authorized', 0);
+  v_b := public._test_s31_cobro('S31COB_A1', 'S31PLAN_A', 'pending', 10);
+  v_c := public._test_s31_cobro('S31COB_A1', 'S31PLAN_A', 'pending', 10);
+  v_d := public._test_s31_cobro('S31COB_A1', 'S31PLAN_A', 'authorized', 5);
+  v_e := public._test_s31_cobro('S31COB_A1', 'S31PLAN_A', 'authorized', 20);
+  v_f := public._test_s31_cobro('S31COB_A1', 'S31PLAN_A', 'paused', 30);
+  v_g := public._test_s31_cobro('S31COB_A1', 'S31PLAN_A', 'authorized', 25);
+  v_h := public._test_s31_cobro('S31COB_A1', 'S31PLAN_A', 'authorized', 40);
+  v_i := public._test_s31_cobro('S31COB_A1', 'S31PLAN_B', 'authorized', 50);
+  v_j := public._test_s31_cobro('S31COB_A1', 'S31PLAN_A', 'cancelled', 60);
+  v_k := public._test_s31_cobro('S31COB_A1', 'S31PLAN_A', 'authorized', 70);
+  v_l := public._test_s31_cobro('S31COB_A1', 'S31PLAN_A', 'finished', 80);
+  v_m := public._test_s31_cobro('S31 mal', 'S31PLAN_A', 'authorized', 80);
+  v_n := public._test_s31_val('service_role', null, $q$select resultado from public.cobro_registrar_cobro('S31COB_A9', 'S31PLAN_A', 'authorized', null)$q$);
+  v_o := public._test_s31_cobro('S31COB_A2', 'S31PLAN_A', 'authorized', 90);
+  perform public._test_chk(c_caso,
+    v_a = 'plan_desconocido|ninguna|authorized|false|false'
+      and (select count(*) from elan_privado.mp_cobros where mp_cobro_id = 'S31COB_U') = 0
+      and (select count(*) from elan_privado.mp_eventos where tipo = 'preapproval' and mp_id = 'S31COB_U') = 1
+      and v_b = 'registrado|ninguna|pending|false|true' and v_c = 'sin_cambios|ninguna|pending|false|true'
+      and v_d = 'ignorado_viejo|ninguna|pending|false|true' and v_e = 'actualizado|ninguna|authorized|false|true'
+      and v_f = 'actualizado|ninguna|paused|false|true' and v_g = 'ignorado_viejo|ninguna|paused|false|true'
+      and v_h = 'actualizado|ninguna|authorized|false|true' and v_i like 'ERR|22023|%'
+      and v_j = 'actualizado|ninguna|cancelled|false|true' and v_k = 'ignorado_final|cancelar_en_mp|cancelled|false|true'
+      and v_l like 'ERR|22023|%' and v_m like 'ERR|22023|%' and v_n like 'ERR|22023|%'
+      and v_o = 'registrado|ninguna|authorized|false|true'
+      and (select estado from elan_privado.mp_cobros where mp_cobro_id = 'S31COB_A1') = 'cancelled',
+    format('desconocido=%s | nuevo=%s | repetido=%s | viejo=%s | nuevo authorized=%s | paused=%s | viejo tras paused=%s | authorized=%s | otro plan=%s | cancelled=%s | revivir=%s | estado malo=%s | id malo=%s | fecha NULL=%s | cobro nuevo tras cancelar=%s',
+      v_a, v_b, v_c, v_d, v_e, v_f, v_g, v_h, v_i, v_j, v_k, v_l, v_m, v_n, v_o));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.15 Un solo cobro ACTIVO por cuenta: el segundo se registra como duplicado y hay que cancelarlo
+do $$
+declare
+  c_caso constant text := '31.15 Un solo cobro activo por cuenta: un pending no es duplicado (ni siquiera con otro activo); cuando se autoriza y ya había un activo, pasa a duplicado y devuelve accion = cancelar_en_mp con otro_cobro_id = el activo que choca (también al repetir el aviso); el índice único parcial rechaza un tercero activo no duplicado puesto a mano (23505) y que a mano se saque la marca de duplicado (23505); cobro_para_cancelar devuelve primero el que NO es duplicado; al cancelarse el duplicado la acción vuelve a ninguna; cancelado el original, un cobro nuevo ya no es duplicado';
+  v_b1 text; v_b2 text; v_b2a text; v_b2b text; v_dir text; v_par1 text; v_par_a text; v_par_sin text; v_ms text; v_flag text; v_b2c text; v_par2 text; v_par3 text; v_b4 text; v_b1c text;
+begin
+  v_b1 := public._test_s31_cobro2('S31COB_B1', 'S31PLAN_B', 'authorized', 10);
+  v_b2 := public._test_s31_cobro2('S31COB_B2', 'S31PLAN_B', 'pending', 20);
+  v_b2a := public._test_s31_cobro2('S31COB_B2', 'S31PLAN_B', 'authorized', 25);
+  v_b2b := public._test_s31_cobro2('S31COB_B2', 'S31PLAN_B', 'authorized', 25);
+  v_dir := public._test_s31_sql('postgres', null, $q$insert into elan_privado.mp_cobros (mp_cobro_id, plan_id, transportista_id, estado, mp_modificado_at)
+    select 'S31COB_B3', id, transportista_id, 'authorized', now() from elan_privado.mp_planes where mp_plan_id = 'S31PLAN_B'$q$);
+  v_par1 := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', public._test_get('s31_u2')));
+  v_par_a := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', public._test_get('s31_u1')));
+  v_par_sin := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', public._test_get('s31_u9')));
+  v_ms := public._test_s31_ms(public._test_get('s31_u2'));
+  v_flag := public._test_s31_sql('postgres', null, $q$update elan_privado.mp_cobros set es_duplicado = false where mp_cobro_id = 'S31COB_B2'$q$);
+  v_b2c := public._test_s31_cobro2('S31COB_B2', 'S31PLAN_B', 'cancelled', 30);
+  v_par2 := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', public._test_get('s31_u2')));
+  v_b1c := public._test_s31_cobro2('S31COB_B1', 'S31PLAN_B', 'cancelled', 40);
+  v_par3 := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', public._test_get('s31_u2')));
+  v_b4 := public._test_s31_cobro2('S31COB_B4', 'S31PLAN_B', 'authorized', 50);
+  perform public._test_chk(c_caso,
+    v_b1 = 'registrado|ninguna|authorized|false|true|-'
+      and v_b2 = 'registrado|ninguna|pending|false|true|-'
+      and v_b2a = 'actualizado|cancelar_en_mp|authorized|true|true|S31COB_B1'
+      and v_b2b = 'sin_cambios|cancelar_en_mp|authorized|true|true|S31COB_B1'
+      and v_dir like 'ERR|23505|%' and v_par1 = 'S31COB_B1' and v_par_a = 'S31COB_A2' and v_par_sin = '(null)'
+      and v_ms = '1234.50|false|true|false' and v_flag like 'ERR|23505|%'
+      and v_b2c = 'actualizado|ninguna|cancelled|false|true|-' and v_par2 = 'S31COB_B1'
+      and v_b1c = 'actualizado|ninguna|cancelled|false|true|-' and v_par3 = '(null)'
+      and v_b4 = 'registrado|ninguna|authorized|false|true|-',
+    format('B1=%s | B2 pending=%s | B2 autorizado=%s | B2 repetido=%s | tercero a mano=%s | para cancelar B=%s | para cancelar A=%s | sin cuenta=%s | mi_suscripcion B=%s | sacar la marca a mano=%s | B2 cancelado=%s | para cancelar tras B2=%s | B1 cancelado=%s | para cancelar tras B1=%s | B4=%s',
+      v_b1, v_b2, v_b2a, v_b2b, v_dir, v_par1, v_par_a, v_par_sin, v_ms, v_flag, v_b2c, v_par2, v_b1c, v_par3, v_b4));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.16 cobro_registrar_pago: un mes, una sola vez (aviso repetido)
+do $$
+declare
+  c_caso constant text := '31.16 cobro_registrar_pago suma UN mes por id de pago real: en la prueba suma sobre el fin de la prueba (no se pierden los días), deja la cuenta en pagada y al día y guarda antes (NULL) y después; repetir el aviso, o llegar de nuevo con otra fecha, no suma otra vez (ya_sumado) y una sola fila por pago; el estado se actualiza';
+  v_fin timestamptz; v_esp timestamptz; v_r1 text; v_ph1 timestamptz; v_r2 text; v_r3 text; v_ph3 timestamptz; v_fila record; v_n bigint; v_estado text; v_sit text; v_ev bigint;
+begin
+  v_fin := now() + interval '10 days';
+  perform public._test_s31_fijar((public._test_get('s31_t1'))::uuid, v_fin, null);
+  v_esp := public._test_s31_mas_un_mes(v_fin);
+  v_r1 := public._test_s31_pago_ok('S31PAG_1', 'S31COB_A2', 'real', 100);
+  v_ph1 := public._test_s31_ph(public._test_get('s31_t1'));
+  v_r2 := public._test_s31_pago_ok('S31PAG_1', 'S31COB_A2', 'real', 100);
+  v_r3 := public._test_s31_pago('S31PAG_1', 'S31COB_A2', 1234.50, 'ARS', 'approved', 'real', 110);
+  v_ph3 := public._test_s31_ph(public._test_get('s31_t1'));
+  select * into v_fila from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_1';
+  v_n := (select count(*) from elan_privado.mp_pagos);
+  v_estado := (select estado from public.suscripciones where transportista_id = (public._test_get('s31_t1'))::uuid);
+  v_sit := public._test_s31_sit(public._test_get('s31_t1'));
+  v_ev := (select count(*) from elan_privado.mp_eventos where tipo = 'payment' and mp_id = 'S31PAG_1');
+  perform public._test_chk(c_caso,
+    v_r1 = 'sumado|true|-' and v_ph1 = v_esp and v_r2 = 'ya_sumado|true|-' and v_r3 = 'ya_sumado|true|-' and v_ph3 = v_esp
+      and v_n = 1 and v_fila.sumo_mes and v_fila.motivo is null and v_fila.pagado_hasta_antes is null and v_fila.pagado_hasta_despues = v_esp
+      and v_fila.estado = 'approved' and v_fila.monto = 1234.50 and v_fila.moneda = 'ARS' and v_fila.modo = 'real'
+      and v_fila.transportista_id = (public._test_get('s31_t1'))::uuid
+      and v_estado = 'pagada' and v_sit = 'al_dia' and v_ev = 1
+      and (select fin_prueba from public.suscripciones where transportista_id = (public._test_get('s31_t1'))::uuid) = v_fin,
+    format('primer aviso=%s (pagado_hasta=%s esperado=%s) | repetido=%s | aviso nuevo=%s | filas=%s | antes=%s despues=%s estado=%s | cuenta=%s/%s | eventos del pago=%s', v_r1, v_ph1, v_esp, v_r2, v_r3, v_n, v_fila.pagado_hasta_antes, v_fila.pagado_hasta_despues, v_fila.estado, v_estado, v_sit, v_ev));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.17 Desorden: pendiente o rechazado y después aprobado
+do $$
+declare
+  c_caso constant text := '31.17 Desorden de avisos: un pago que llega primero pendiente y después rechazado NO suma (se registra con motivo estado_no_aprobado y sin fechas); si después llega aprobado SUMA en ese momento (un mes, sobre el pagado_hasta de entonces) y guarda antes y después; un aviso más viejo que el guardado se ignora y no cambia nada; un pago que nunca se aprobó no suma ni con un dato viejo aprobado; processed, scheduled y recycling NO son aprobado (no suman) y recién approved suma (la cuota processed de Mercado Pago no prueba plata cobrada)';
+  v_ph0 timestamptz; v_a text; v_ph_a timestamptz; v_b text; v_c text; v_ph_c timestamptz; v_d text; v_e text; v_ph_e timestamptz; v_f text; v_fila record; v_g text; v_h text; v_ph_h timestamptz; v_ph_p timestamptz; v_s1 text; v_s2 text; v_n_ant bigint; v_h2 text;
+begin
+  v_ph0 := public._test_s31_ph(public._test_get('s31_t1'));
+  v_a := public._test_s31_pago('S31PAG_2', 'S31COB_A2', 1234.50, 'ARS', 'pending', 'real', 200);
+  v_ph_a := public._test_s31_ph(public._test_get('s31_t1'));
+  v_b := public._test_s31_pago('S31PAG_2', 'S31COB_A2', 1234.50, 'ARS', 'rejected', 'real', 210);
+  v_c := public._test_s31_pago('S31PAG_2', 'S31COB_A2', 1234.50, 'ARS', 'approved', 'real', 220);
+  v_ph_c := public._test_s31_ph(public._test_get('s31_t1'));
+  select * into v_fila from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_2';
+  v_d := public._test_s31_pago('S31PAG_2', 'S31COB_A2', 1234.50, 'ARS', 'pending', 'real', 205);
+  v_e := public._test_s31_pago('S31PAG_3', 'S31COB_A2', 1234.50, 'ARS', 'rejected', 'real', 300);
+  v_ph_e := public._test_s31_ph(public._test_get('s31_t1'));
+  v_f := public._test_s31_pago('S31PAG_3', 'S31COB_A2', 1234.50, 'ARS', 'approved', 'real', 290);
+  v_g := public._test_s31_pago('S31PAG_4', 'S31COB_A2', 1234.50, 'ARS', 'in_process', 'real', 400);
+  v_h := public._test_s31_pago('S31PAG_4', 'S31COB_A2', 1234.50, 'ARS', 'processed', 'real', 410);
+  v_ph_p := public._test_s31_ph(public._test_get('s31_t1'));
+  v_s1 := public._test_s31_pago('S31PAG_4', 'S31COB_A2', 1234.50, 'ARS', 'scheduled', 'real', 415);
+  v_s2 := public._test_s31_pago('S31PAG_4', 'S31COB_A2', 1234.50, 'ARS', 'recycling', 'real', 417);
+  v_n_ant := (select count(*) from elan_privado.mp_pagos where sumo_mes);
+  v_h2 := public._test_s31_pago('S31PAG_4', 'S31COB_A2', 1234.50, 'ARS', 'approved', 'real', 420);
+  v_ph_h := public._test_s31_ph(public._test_get('s31_t1'));
+  perform public._test_chk(c_caso,
+    v_a = 'no_suma|false|estado_no_aprobado' and v_ph_a = v_ph0 and v_b = 'no_suma|false|estado_no_aprobado'
+      and v_c = 'sumado|true|-' and v_ph_c = public._test_s31_mas_un_mes(v_ph0)
+      and v_fila.sumo_mes and v_fila.pagado_hasta_antes = v_ph0 and v_fila.pagado_hasta_despues = v_ph_c and v_fila.motivo is null
+      and v_d = 'ignorado_viejo|true|-' and (select estado from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_2') = 'approved'
+      and v_e = 'no_suma|false|estado_no_aprobado' and v_ph_e = v_ph_c and v_f = 'ignorado_viejo|false|estado_no_aprobado'
+      and (select estado from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_3') = 'rejected'
+      and v_g = 'no_suma|false|estado_no_aprobado' and v_h = 'no_suma|false|estado_no_aprobado' and v_ph_p = v_ph_c
+      and v_s1 = 'no_suma|false|estado_no_aprobado' and v_s2 = 'no_suma|false|estado_no_aprobado' and v_n_ant = 2
+      and v_h2 = 'sumado|true|-' and v_ph_h = public._test_s31_mas_un_mes(v_ph_c)
+      and (select count(*) from elan_privado.mp_pagos where sumo_mes) = 3,
+    format('pendiente=%s | rechazado=%s | aprobado=%s (pagado_hasta %s -> %s) | pendiente viejo=%s | rechazado nunca aprobado=%s / viejo aprobado=%s | in_process=%s -> processed=%s (no suma: %s) -> scheduled=%s -> recycling=%s -> approved=%s (%s)',
+      v_a, v_b, v_c, v_ph0, v_ph_c, v_d, v_e, v_f, v_g, v_h, v_ph_p, v_s1, v_s2, v_h2, v_ph_h));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.18 Devoluciones y contracargos: se registran, no quitan acceso
+do $$
+declare
+  c_caso constant text := '31.18 Un pago que pasa a refunded o charged_back se REGISTRA (estado) sin restar meses ni quitar acceso: pagado_hasta, estado pagada y situación al día no cambian; sigue con sumo_mes = true y sus fechas; un pago devuelto que nunca sumó queda como no_suma; no existe función para devolver dinero ni para borrar pagos; el panel de la dueña lo muestra';
+  v_ph timestamptz; v_a text; v_b text; v_ph2 timestamptz; v_est1 text; v_est2 text; v_sit text; v_c text; v_d text; v_tipos text; v_fila record; v_borrar text; v_alt text;
+begin
+  v_ph := public._test_s31_ph(public._test_get('s31_t1'));
+  v_a := public._test_s31_pago('S31PAG_1', 'S31COB_A2', 1234.50, 'ARS', 'refunded', 'real', 500);
+  v_est1 := (select estado from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_1');
+  v_b := public._test_s31_pago('S31PAG_2', 'S31COB_A2', 1234.50, 'ARS', 'charged_back', 'real', 510);
+  v_est2 := (select estado from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_2');
+  v_ph2 := public._test_s31_ph(public._test_get('s31_t1'));
+  v_sit := public._test_s31_sit(public._test_get('s31_t1'));
+  select * into v_fila from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_1';
+  v_c := public._test_s31_pago('S31PAG_5', 'S31COB_A2', 1234.50, 'ARS', 'refunded', 'real', 520);
+  v_d := public._test_s31_pago('S31PAG_5', 'S31COB_A2', 1234.50, 'ARS', 'approved', 'real', 515);
+  v_borrar := public._test_s31_sql('postgres', null, $q$delete from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_1'$q$);
+  v_alt := public._test_s31_sql('postgres', null, $q$update elan_privado.mp_pagos set sumo_mes = false, motivo = 'monto_distinto', pagado_hasta_antes = null, pagado_hasta_despues = null where mp_pago_id = 'S31PAG_1'$q$);
+  v_tipos := public._test_s31_val('authenticated', public._test_get('s31_u8'),
+    $q$select string_agg(mp_pago_id || '=' || tipo_problema, ',' order by mp_pago_id) from public.admin_cobros_con_problemas() where mp_pago_id in ('S31PAG_1', 'S31PAG_2', 'S31PAG_3', 'S31PAG_5')$q$);
+  perform public._test_chk(c_caso,
+    v_a = 'ya_sumado|true|-' and v_est1 = 'refunded' and v_b = 'ya_sumado|true|-' and v_est2 = 'charged_back'
+      and v_ph2 = v_ph and v_sit = 'al_dia' and v_fila.sumo_mes and v_fila.pagado_hasta_despues is not null
+      and v_c = 'no_suma|false|estado_no_aprobado' and v_d = 'ignorado_viejo|false|estado_no_aprobado'
+      and v_borrar like 'ERR|42501|%' and v_alt like 'ERR|42501|%'
+      and v_tipos = 'S31PAG_1=devuelto,S31PAG_2=contracargo,S31PAG_3=rechazado,S31PAG_5=devuelto',
+    format('devuelto=%s (%s) | contracargo=%s (%s) | pagado_hasta %s -> %s | situación=%s | devuelto nunca sumado=%s / aprobado viejo=%s | borrar=%s | alterar=%s | panel=%s', v_a, v_est1, v_b, v_est2, v_ph, v_ph2, v_sit, v_c, v_d, v_borrar, v_alt, v_tipos));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.19 Montos, monedas, modos y estados raros: no suman y dejan el motivo
+do $$
+declare
+  c_caso constant text := '31.19 No suma y deja el motivo si: el monto no es el del plan (1234.49, 1234.51, 0), la moneda no es ARS (USD, BRL), el modo del pago no es el del plan (prueba sobre un plan real), o el estado no es aprobado (in_mediation, cancelled); la fila queda con sumo_mes = false y sin fechas, y el pagado_hasta no cambia; la moneda en minúsculas se normaliza; un pago que no sumó y llega después con los datos correctos y más nuevo SÍ suma';
+  v_ph0 timestamptz; v_a text; v_b text; v_c text; v_d text; v_e text; v_f text; v_g text; v_h text; v_ph1 timestamptz; v_i text; v_j text; v_ph2 timestamptz; v_fila record;
+begin
+  v_ph0 := public._test_s31_ph(public._test_get('s31_t1'));
+  v_a := public._test_s31_pago('S31PAG_M1', 'S31COB_A2', 1234.49, 'ARS', 'approved', 'real', 600);
+  v_b := public._test_s31_pago('S31PAG_M2', 'S31COB_A2', 1234.51, 'ARS', 'approved', 'real', 600);
+  v_c := public._test_s31_pago('S31PAG_M3', 'S31COB_A2', 0, 'ARS', 'approved', 'real', 600);
+  v_d := public._test_s31_pago('S31PAG_M4', 'S31COB_A2', 1234.50, 'USD', 'approved', 'real', 600);
+  v_e := public._test_s31_pago('S31PAG_M5', 'S31COB_A2', 1234.50, 'brl', 'approved', 'real', 600);
+  v_f := public._test_s31_pago('S31PAG_M6', 'S31COB_A2', 1234.50, 'ARS', 'approved', 'prueba', 600);
+  v_g := public._test_s31_pago('S31PAG_M7', 'S31COB_A2', 1234.50, 'ARS', 'in_mediation', 'real', 600);
+  v_h := public._test_s31_pago('S31PAG_M8', 'S31COB_A2', 1234.50, 'ARS', 'cancelled', 'real', 600);
+  v_ph1 := public._test_s31_ph(public._test_get('s31_t1'));
+  select * into v_fila from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_M1';
+  v_i := public._test_s31_pago('S31PAG_M1', 'S31COB_A2', 1234.50, 'ars', 'approved', 'real', 610);
+  v_ph2 := public._test_s31_ph(public._test_get('s31_t1'));
+  v_j := public._test_s31_pago('S31PAG_M4', 'S31COB_A2', 1234.50, 'USD', 'approved', 'real', 620);
+  perform public._test_chk(c_caso,
+    v_a = 'no_suma|false|monto_distinto' and v_b = 'no_suma|false|monto_distinto' and v_c = 'no_suma|false|monto_distinto'
+      and v_d = 'no_suma|false|moneda_distinta' and v_e = 'no_suma|false|moneda_distinta' and v_f = 'no_suma|false|modo_distinto'
+      and v_g = 'no_suma|false|estado_no_aprobado' and v_h = 'no_suma|false|estado_no_aprobado'
+      and v_ph1 = v_ph0 and not v_fila.sumo_mes and v_fila.pagado_hasta_antes is null and v_fila.pagado_hasta_despues is null and v_fila.motivo = 'monto_distinto'
+      and v_i = 'sumado|true|-' and v_ph2 = public._test_s31_mas_un_mes(v_ph0) and v_j = 'no_suma|false|moneda_distinta'
+      and (select moneda from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_M5') = 'BRL',
+    format('monto bajo=%s alto=%s cero=%s | USD=%s | brl=%s | modo=%s | in_mediation=%s | cancelled=%s | pagado_hasta igual=%s | corregido luego=%s | USD otra vez=%s', v_a, v_b, v_c, v_d, v_e, v_f, v_g, v_h, v_ph1 = v_ph0, v_i, v_j));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.20 Matriz de modos
+do $$
+declare
+  c_caso constant text := '31.20 Modos: un pago de prueba suma SOLO con cobro_config.modo = prueba y un pago real SOLO con real (también hay que coincidir con el modo del plan); en ningún cruce un pago de prueba suma en real ni uno real en prueba; excepción decidida: con modo apagado el pago real de un plan real sigue sumando (quien ya pagó no pierde su mes) y el de prueba nunca';
+  v_mal text := ''; r record; v_res text; v_ph0 timestamptz; v_ph1 timestamptz; v_n int := 0; v_sumados int := 0;
+  v_tid text := public._test_get('s31_t5');
+begin
+  perform public._test_s31_cuenta_con_cobro(5, 'e31@test.elan', 'S31 E', 'prueba', 'authorized');
+  v_tid := public._test_get('s31_t5');
+  insert into elan_privado.mp_planes (transportista_id, monto, modo, mp_plan_id)
+  values (v_tid::uuid, 1234.50, 'real', 'S31PLAN_N5R');
+  insert into elan_privado.mp_cobros (mp_cobro_id, plan_id, transportista_id, estado, mp_modificado_at)
+  select 'S31COB_N5R', id, transportista_id, 'cancelled', timestamptz '2027-01-10 12:00:00+00' from elan_privado.mp_planes where mp_plan_id = 'S31PLAN_N5R';
+  for r in
+    select * from (values
+      ('prueba', 'S31COB_N5',  'prueba', true),
+      ('prueba', 'S31COB_N5',  'real',   false),
+      ('prueba', 'S31COB_N5R', 'real',   false),
+      ('prueba', 'S31COB_N5R', 'prueba', false),
+      ('real',   'S31COB_N5',  'prueba', false),
+      ('real',   'S31COB_N5',  'real',   false),
+      ('real',   'S31COB_N5R', 'real',   true),
+      ('real',   'S31COB_N5R', 'prueba', false),
+      ('apagado','S31COB_N5R', 'real',   true),
+      ('apagado','S31COB_N5',  'prueba', false),
+      ('apagado','S31COB_N5',  'real',   false),
+      ('apagado','S31COB_N5R', 'prueba', false)
+    ) as t(cfg, cobro, modo_pago, suma)
+  loop
+    v_n := v_n + 1;
+    perform public._test_s31_cfg(r.cfg, case when r.cfg = 'apagado' then null else 1234.50 end);
+    v_ph0 := public._test_s31_ph(v_tid);
+    v_res := public._test_s31_pago_ok('S31PAG_X' || v_n, r.cobro, r.modo_pago, 700 + v_n);
+    v_ph1 := public._test_s31_ph(v_tid);
+    if r.suma then
+      if v_res <> 'sumado|true|-' or v_ph1 is not distinct from v_ph0 then v_mal := v_mal || format('[%s/%s/%s debía sumar: %s] ', r.cfg, r.cobro, r.modo_pago, v_res); end if;
+      v_sumados := v_sumados + 1;
+    else
+      if v_res <> 'no_suma|false|modo_distinto' or v_ph1 is distinct from v_ph0 then v_mal := v_mal || format('[%s/%s/%s no debía sumar: %s] ', r.cfg, r.cobro, r.modo_pago, v_res); end if;
+    end if;
+  end loop;
+  perform public._test_s31_cfg('real', 1234.50);
+  perform public._test_chk(c_caso, v_mal = '' and v_sumados = 3 and (select count(*) from elan_privado.mp_pagos where transportista_id = v_tid::uuid and sumo_mes) = 3,
+    format('casos mal: [%s] | sumados=%s', v_mal, v_sumados));
+exception when others then
+  perform public._test_s31_cfg('real', 1234.50);
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.21 Bordes de fecha del mes que se suma
+do $$
+declare
+  c_caso constant text := '31.21 El mes sumado, en todos los bordes: en prueba suma sobre el fin de la prueba; en gracia, vencida (solo lectura), justo en el borde (fin_prueba = ahora) y con la sesión en otra zona horaria suma desde HOY; al día suma desde el pagado_hasta; fin de mes: 31/01 + 1 mes = 29/02 (bisiesto) y 28/02, 31/03 + 1 mes = 30/04; siempre al fin del día de Buenos Aires; una cuenta en solo lectura vuelve a poder escribir';
+  v_mal text := ''; r record; v_tid text; v_uid text; v_res text; v_ph timestamptz; v_esp timestamptz; v_n int := 10; v_antes text; v_despues text; v_tz text := current_setting('timezone');
+begin
+  perform public._test_s31_cfg('real', 1234.50);
+  for r in
+    select * from (values
+      ('prueba', now() + interval '10 days', null::timestamptz, public._test_s31_mas_un_mes(now() + interval '10 days')),
+      ('gracia', now() - interval '3 days', null, public._test_s31_mas_un_mes(now())),
+      ('solo_lectura', now() - interval '40 days', null, public._test_s31_mas_un_mes(now())),
+      ('borde fin_prueba = ahora', now(), null, public._test_s31_mas_un_mes(now())),
+      ('al_dia', now() - interval '40 days', now() + interval '10 days', public._test_s31_mas_un_mes(now() + interval '10 days')),
+      ('31/01 bisiesto', now() - interval '40 days', timestamptz '2040-01-31 12:00:00-03', timestamptz '2040-02-29 23:59:59.999999-03'),
+      ('31/01 no bisiesto', now() - interval '40 days', timestamptz '2041-01-31 12:00:00-03', timestamptz '2041-02-28 23:59:59.999999-03'),
+      ('31/03', now() - interval '40 days', timestamptz '2040-03-31 23:59:59.999999-03', timestamptz '2040-04-30 23:59:59.999999-03'),
+      ('otra zona horaria', now() - interval '40 days', null, public._test_s31_mas_un_mes(now()))
+    ) as t(etiqueta, fin_prueba, pagado, esperado)
+  loop
+    v_n := v_n + 1;
+    perform public._test_s31_cuenta_con_cobro(v_n, 'f31_' || v_n || '@test.elan', 'S31 F' || v_n, 'real', 'authorized');
+    v_tid := public._test_get('s31_t' || v_n);
+    v_uid := public._test_get('s31_u' || v_n);
+    perform public._test_s31_fijar(v_tid::uuid, r.fin_prueba, r.pagado);
+    v_antes := public._test_s31_sit(v_tid);
+    if r.etiqueta = 'otra zona horaria' then perform set_config('timezone', 'Pacific/Auckland', true); end if;
+    v_res := public._test_s31_pago_ok('S31PAG_F' || v_n, 'S31COB_N' || v_n, 'real', 800 + v_n);
+    perform set_config('timezone', v_tz, true);
+    v_ph := public._test_s31_ph(v_tid);
+    v_despues := public._test_s31_sit(v_tid);
+    if v_res <> 'sumado|true|-' or v_ph is distinct from r.esperado or v_despues <> 'al_dia' then
+      v_mal := v_mal || format('[%s: %s pagado_hasta=%s esperado=%s situación %s -> %s] ', r.etiqueta, v_res, v_ph, r.esperado, v_antes, v_despues);
+    end if;
+    if r.etiqueta = 'solo_lectura' then
+      v_res := public._test_s31_sql('authenticated', v_uid, format($q$update public.transportistas set nombre = 'S31 F rename' where id = %L$q$, v_tid));
+      if v_antes <> 'solo_lectura' or v_res <> 'OK' then v_mal := v_mal || format('[solo_lectura: antes=%s escribir después=%s] ', v_antes, v_res); end if;
+    end if;
+  end loop;
+  perform public._test_chk(c_caso, v_mal = '', format('casos mal: [%s]', v_mal));
+exception when others then
+  perform set_config('timezone', v_tz, true);
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.22 La misma cuenta que admin_sumar_mes
+do $$
+declare
+  c_caso constant text := '31.22 El pago suma con LA MISMA cuenta que admin_sumar_mes: dos cuentas con los mismos hechos (la prueba termina en 10 días), una pagada por cobro_registrar_pago y la otra con «Sumar 1 mes» de la dueña, terminan con el mismo pagado_hasta y el mismo estado; el pago automático NO escribe la bitácora manual (suscripciones_historial) y «Sumar 1 mes» sigue andando después del pago automático (suma otro mes)';
+  v_t1 text; v_t2 text; v_fin timestamptz := now() + interval '10 days'; v_r text; v_h0 bigint; v_h1 bigint; v_ph1 timestamptz; v_ph2 timestamptz; v_ph3 timestamptz; v_s text;
+begin
+  perform public._test_s31_cuenta_con_cobro(20, 'g31_20@test.elan', 'S31 G20', 'real', 'authorized');
+  perform public._test_s31_cuenta(21, 'g31_21@test.elan', 'S31 G21');
+  v_t1 := public._test_get('s31_t20'); v_t2 := public._test_get('s31_t21');
+  perform public._test_s31_fijar(v_t1::uuid, v_fin, null);
+  perform public._test_s31_fijar(v_t2::uuid, v_fin, null);
+  v_h0 := (select count(*) from public.suscripciones_historial);
+  v_r := public._test_s31_pago_ok('S31PAG_G20', 'S31COB_N20', 'real', 900);
+  v_s := public._test_s31_sql('authenticated', public._test_get('s31_u8'),
+    format($q$select * from public.admin_sumar_mes(%L, '31000000-0000-4000-8000-0000000c0021')$q$, v_t2));
+  v_ph1 := public._test_s31_ph(v_t1); v_ph2 := public._test_s31_ph(v_t2);
+  v_h1 := (select count(*) from public.suscripciones_historial);
+  v_s := v_s || public._test_s31_sql('authenticated', public._test_get('s31_u8'),
+    format($q$select * from public.admin_sumar_mes(%L, '31000000-0000-4000-8000-0000000c0020')$q$, v_t1));
+  v_ph3 := public._test_s31_ph(v_t1);
+  perform public._test_chk(c_caso,
+    v_r = 'sumado|true|-' and v_s = 'OKOK' and v_ph1 = v_ph2 and (select estado from public.suscripciones where transportista_id = v_t1::uuid) = (select estado from public.suscripciones where transportista_id = v_t2::uuid)
+      and v_h1 = v_h0 + 1 and v_ph3 = public._test_s31_mas_un_mes(v_ph1),
+    format('pago=%s | sumar mes=%s | pagado_hasta pago=%s manual=%s | bitácora %s -> %s (solo la manual) | manual tras el pago=%s esperado=%s', v_r, v_s, v_ph1, v_ph2, v_h0, v_h1, v_ph3, public._test_s31_mas_un_mes(v_ph1)));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.23 borrar_mi_cuenta con cobro vivo
+do $$
+declare
+  c_caso constant text := '31.23 borrar_mi_cuenta se niega con PT409 y message cobro_automatico_activo (distinto del de «otros usuarios») mientras haya un cobro vivo: authorized, paused, pending y también un duplicado vivo; con detail en español neutro («tú») y hint; no borra nada; va DESPUÉS de la contraseña (sin contraseña reciente da PT403 y con otra palabra 22023); con el cobro cancelado se borra la cuenta, el miembro y el usuario';
+  v_uid text; v_tid text; v_plan text; v_a text; v_b text; v_c text; v_est text; v_mal text := ''; v_res text; v_sin_pw text; v_palabra text; v_ok text; v_pago text;
+  v_det text; v_hint text;
+begin
+  perform public._test_s31_cfg('real', 1234.50);
+  v_uid := public._test_get('s31_u3'); v_tid := public._test_get('s31_t3');
+  v_plan := public._test_s31_prep(v_uid);
+  v_a := public._test_s31_guardar(v_uid, 1234.50, 'real', 'S31PLAN_C');
+  v_b := public._test_s31_cobro('S31COB_C1', 'S31PLAN_C', 'authorized', 10);
+  v_pago := public._test_s31_pago_ok('S31PAG_C1', 'S31COB_C1', 'real', 20);
+  v_sin_pw := public._test_s31_sql('authenticated', v_uid, 'select public.borrar_mi_cuenta(''BORRAR'')');
+  v_palabra := public._test_s31_sql('authenticated', v_uid, 'select public.borrar_mi_cuenta(''borrar'')', public._test_s31_pw(30));
+  v_res := public._test_s31_sql('authenticated', v_uid, 'select public.borrar_mi_cuenta(''BORRAR'')', public._test_s31_pw(30));
+  v_det := split_part(v_res, '|', 4); v_hint := split_part(v_res, '|', 5);
+  if v_res not like 'ERR|PT409|cobro_automatico_activo|%' or v_det not like 'Tu suscripción con cobro automático sigue activa.%' or v_hint <> 'Cancela la suscripción y vuelve a intentar.' then
+    v_mal := v_mal || '[authorized: ' || v_res || '] ';
+  end if;
+  foreach v_est in array array['paused', 'pending'] loop
+    perform public._test_s31_sql('postgres', null, format($q$update elan_privado.mp_cobros set estado = %L, mp_modificado_at = mp_modificado_at + interval '1 minute' where mp_cobro_id = 'S31COB_C1'$q$, v_est));
+    v_res := public._test_s31_sql('authenticated', v_uid, 'select public.borrar_mi_cuenta(''BORRAR'')', public._test_s31_pw(30));
+    if v_res not like 'ERR|PT409|cobro_automatico_activo|%' then v_mal := v_mal || '[' || v_est || ': ' || v_res || '] '; end if;
+  end loop;
+  perform public._test_s31_sql('postgres', null, $q$update elan_privado.mp_cobros set estado = 'cancelled', mp_modificado_at = mp_modificado_at + interval '1 minute' where mp_cobro_id = 'S31COB_C1'$q$);
+  perform public._test_s31_sql('postgres', null, $q$insert into elan_privado.mp_cobros (mp_cobro_id, plan_id, transportista_id, estado, mp_modificado_at, es_duplicado)
+    select 'S31COB_C2', id, transportista_id, 'authorized', now(), true from elan_privado.mp_planes where mp_plan_id = 'S31PLAN_C'$q$);
+  v_res := public._test_s31_sql('authenticated', v_uid, 'select public.borrar_mi_cuenta(''BORRAR'')', public._test_s31_pw(30));
+  if v_res not like 'ERR|PT409|cobro_automatico_activo|%' then v_mal := v_mal || '[duplicado vivo: ' || v_res || '] '; end if;
+  v_c := (select count(*) || '/' || (select count(*) from public.miembros where user_id = v_uid::uuid) || '/' || (select count(*) from auth.users where id = v_uid::uuid) from public.transportistas where id = v_tid::uuid);
+  perform public._test_s31_sql('postgres', null, $q$update elan_privado.mp_cobros set estado = 'cancelled', mp_modificado_at = mp_modificado_at + interval '1 minute' where mp_cobro_id = 'S31COB_C2'$q$);
+  v_ok := public._test_s31_sql('authenticated', v_uid, 'select public.borrar_mi_cuenta(''BORRAR'')', public._test_s31_pw(30));
+  perform public._test_chk(c_caso,
+    v_plan = '1234.50|real|-' and v_b like 'registrado|%' and v_pago = 'sumado|true|-'
+      and v_sin_pw like 'ERR|PT403|%' and v_palabra like 'ERR|22023|%' and v_mal = '' and v_c = '1/1/1' and v_ok = 'OK'
+      and not exists (select 1 from public.transportistas where id = v_tid::uuid)
+      and not exists (select 1 from public.miembros where user_id = v_uid::uuid)
+      and not exists (select 1 from auth.users where id = v_uid::uuid),
+    format('sin contraseña=%s | otra palabra=%s | problemas con cobro vivo=[%s] | tras los intentos: cuenta/miembro/usuario=%s | con todo cancelado=%s | detalle=%s | pista=%s', v_sin_pw, v_palabra, v_mal, v_c, v_ok, v_det, v_hint));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.24 Cuenta borrada: avisos tardíos
+do $$
+declare
+  c_caso constant text := '31.24 Cuenta ya borrada: un aviso tardío de un cobro vivo de esa cuenta se registra y devuelve accion = cancelar_en_mp (cuenta_existe = false) para que nadie siga pagando; repetirlo igual; un segundo vivo (pending) no es duplicado y también se cancela; uno ya cancelado se registra sin acción; un pago tardío se registra sin sumar (cuenta_inexistente) y el panel de la dueña lo muestra como sin_cuenta; mp_planes, mp_cobros y mp_pagos de la cuenta siguen en la base';
+  v_a text; v_b text; v_c text; v_d text; v_e text; v_f text; v_g text; v_tipo text; v_sobreviven text;
+begin
+  v_a := public._test_s31_cobro('S31COB_C3', 'S31PLAN_C', 'authorized', 100);
+  v_b := public._test_s31_cobro('S31COB_C3', 'S31PLAN_C', 'authorized', 100);
+  v_c := public._test_s31_cobro('S31COB_C4', 'S31PLAN_C', 'pending', 110);
+  v_d := public._test_s31_cobro('S31COB_C3', 'S31PLAN_C', 'cancelled', 120);
+  v_e := public._test_s31_cobro('S31COB_C5', 'S31PLAN_C', 'cancelled', 130);
+  v_f := public._test_s31_pago_ok('S31PAG_C2', 'S31COB_C3', 'real', 140);
+  v_g := public._test_s31_pago_ok('S31PAG_C2', 'S31COB_C3', 'real', 140);
+  v_tipo := public._test_s31_val('authenticated', public._test_get('s31_u8'),
+    $q$select tipo_problema || '/' || cuenta_existe from public.admin_cobros_con_problemas() where mp_pago_id = 'S31PAG_C2'$q$);
+  v_sobreviven := (select (select count(*) from elan_privado.mp_planes where transportista_id = (public._test_get('s31_t3'))::uuid)
+                      || '/' || (select count(*) from elan_privado.mp_cobros where transportista_id = (public._test_get('s31_t3'))::uuid)
+                      || '/' || (select count(*) from elan_privado.mp_pagos where transportista_id = (public._test_get('s31_t3'))::uuid and sumo_mes));
+  perform public._test_chk(c_caso,
+    v_a = 'registrado|cancelar_en_mp|authorized|false|false' and v_b = 'sin_cambios|cancelar_en_mp|authorized|false|false'
+      and v_c = 'registrado|cancelar_en_mp|pending|false|false' and v_d = 'actualizado|ninguna|cancelled|false|false'
+      and v_e = 'registrado|ninguna|cancelled|false|false'
+      and v_f = 'no_suma|false|cuenta_inexistente' and v_g = 'no_suma|false|cuenta_inexistente'
+      and v_tipo = 'sin_cuenta/false' and v_sobreviven = '1/5/1',
+    format('vivo tardío=%s | repetido=%s | segundo vivo=%s | cancelado=%s | ya cancelado=%s | pago tardío=%s y repetido=%s | panel=%s | planes/cobros/pagos de la cuenta=%s', v_a, v_b, v_c, v_d, v_e, v_f, v_g, v_tipo, v_sobreviven));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.25 Borrar sin cobro vivo no cambia: cuentas con intento anotado o con cobro cancelado
+do $$
+declare
+  c_caso constant text := '31.25 borrar_mi_cuenta sin cobro vivo sigue andando como siempre: una cuenta con un plan solo anotado (sin cobro) y otra con su cobro ya cancelado se borran sin error y su registro en elan_privado queda (plan, cobro, intento); lo de negocio y el usuario desaparecen';
+  v_u4 text := public._test_get('s31_u4'); v_t4 text := public._test_get('s31_t4');
+  v_a text; v_b text; v_c text; v_u6 text; v_t6 text; v_d text; v_e text;
+begin
+  perform public._test_s31_cfg('real', 1234.50);
+  v_a := public._test_s31_prep(v_u4);
+  v_b := public._test_s31_ms(v_u4);
+  v_c := public._test_s31_sql('authenticated', v_u4, 'select public.borrar_mi_cuenta(''BORRAR'')', public._test_s31_pw(30));
+  perform public._test_s31_cuenta_con_cobro(6, 'h31@test.elan', 'S31 H', 'real', 'cancelled');
+  v_u6 := public._test_get('s31_u6'); v_t6 := public._test_get('s31_t6');
+  v_d := public._test_s31_sql('authenticated', v_u6, 'select public.borrar_mi_cuenta(''BORRAR'')', public._test_s31_pw(30));
+  perform public._test_chk(c_caso,
+    v_a = '1234.50|real|-' and v_b = '1234.50|true|false|true' and v_c = 'OK' and v_d = 'OK'
+      and not exists (select 1 from auth.users where id in (v_u4::uuid, v_u6::uuid))
+      and not exists (select 1 from public.transportistas where id in (v_t4::uuid, v_t6::uuid))
+      and (select count(*) from elan_privado.mp_planes where transportista_id in (v_t4::uuid, v_t6::uuid)) = 2
+      and (select count(*) from elan_privado.mp_cobros where transportista_id = v_t6::uuid) = 1,
+    format('preparar=%s | mi_suscripcion=%s | borrar con intento=%s | borrar con cobro cancelado=%s', v_a, v_b, v_c, v_d));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.26 Aislamiento entre cuentas
+do $$
+declare
+  c_caso constant text := '31.26 Aislamiento entre cuentas: un pago de A no toca la suscripción de B; cada usuario ve en mi_suscripcion solo su propio cobro; cobro_para_cancelar de cada usuario devuelve el cobro de SU cuenta; el plan de una cuenta no se puede guardar para otra (23505); el mismo id de pago con otro cobro da 22023; un cobro registrado con el plan de A queda en la cuenta de A';
+  v_a text; v_b text; v_pa text; v_pb text; v_ph_b timestamptz; v_otro text; v_g text; v_cuenta uuid; v_msb text; v_msa text;
+begin
+  v_ph_b := public._test_s31_ph(public._test_get('s31_t2'));
+  v_pa := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', public._test_get('s31_u1')));
+  v_pb := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', public._test_get('s31_u2')));
+  v_otro := public._test_s31_pago_ok('S31PAG_1', 'S31COB_B4', 'real', 5000);
+  v_g := public._test_s31_guardar(public._test_get('s31_u2'), 777.77, 'real', 'S31PLAN_A');
+  select transportista_id into v_cuenta from elan_privado.mp_cobros where mp_cobro_id = 'S31COB_A2';
+  v_msa := public._test_s31_ms(public._test_get('s31_u1'));
+  v_msb := public._test_s31_ms(public._test_get('s31_u2'));
+  perform public._test_chk(c_caso,
+    v_ph_b is null and v_pa = 'S31COB_A2' and v_pb = 'S31COB_B4' and v_otro like 'ERR|22023|%' and v_g like 'ERR|23505|%'
+      and v_cuenta = (public._test_get('s31_t1'))::uuid and v_msa = '1234.50|false|true|false' and v_msb = '1234.50|false|true|false'
+      and (select count(*) from elan_privado.mp_pagos where transportista_id = (public._test_get('s31_t2'))::uuid) = 0
+      and public._test_s31_sit(public._test_get('s31_t2')) = 'prueba',
+    format('pagado_hasta de B=%s | para cancelar A=%s B=%s | pago de A con cobro de B=%s | plan de A para B=%s | cobro A2 en la cuenta correcta=%s | A=%s B=%s', v_ph_b, v_pa, v_pb, v_otro, v_g, v_cuenta = (public._test_get('s31_t1'))::uuid, v_msa, v_msb));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.27 Entradas inválidas de cobro_registrar_pago
+do $$
+declare
+  c_caso constant text := '31.27 cobro_registrar_pago, entradas inválidas: datos NULL, id con espacios o con forma de correo, monto negativo o gigante, modo inválido, moneda con símbolos y estado con símbolos dan 22023 y no escriben nada; un cobro todavía desconocido devuelve cobro_desconocido sin guardar el pago (queda el aviso) y, registrado el cobro, el reintento suma (también en un cobro duplicado: es plata real cobrada)';
+  v_mal text := ''; r record; v_res text; v_n0 bigint; v_a text; v_b text; v_c text; v_ph timestamptz; v_ev bigint;
+begin
+  v_n0 := (select count(*) from elan_privado.mp_pagos);
+  for r in
+    select * from (values
+      ('pago NULL', $q$select resultado from public.cobro_registrar_pago(null, 'S31COB_B4', 1234.50, 'ARS', 'approved', 'real', now())$q$),
+      ('cobro NULL', $q$select resultado from public.cobro_registrar_pago('S31PAG_I', null, 1234.50, 'ARS', 'approved', 'real', now())$q$),
+      ('monto NULL', $q$select resultado from public.cobro_registrar_pago('S31PAG_I', 'S31COB_B4', null, 'ARS', 'approved', 'real', now())$q$),
+      ('fecha NULL', $q$select resultado from public.cobro_registrar_pago('S31PAG_I', 'S31COB_B4', 1234.50, 'ARS', 'approved', 'real', null)$q$),
+      ('id con espacios', $q$select resultado from public.cobro_registrar_pago('S31 PAG I', 'S31COB_B4', 1234.50, 'ARS', 'approved', 'real', now())$q$),
+      ('id con forma de correo', $q$select resultado from public.cobro_registrar_pago('x@y.elan', 'S31COB_B4', 1234.50, 'ARS', 'approved', 'real', now())$q$),
+      ('monto negativo', $q$select resultado from public.cobro_registrar_pago('S31PAG_I', 'S31COB_B4', -1, 'ARS', 'approved', 'real', now())$q$),
+      ('monto gigante', $q$select resultado from public.cobro_registrar_pago('S31PAG_I', 'S31COB_B4', 99999999999, 'ARS', 'approved', 'real', now())$q$),
+      ('modo inválido', $q$select resultado from public.cobro_registrar_pago('S31PAG_I', 'S31COB_B4', 1234.50, 'ARS', 'approved', 'otro', now())$q$),
+      ('moneda con símbolos', $q$select resultado from public.cobro_registrar_pago('S31PAG_I', 'S31COB_B4', 1234.50, 'U$S', 'approved', 'real', now())$q$),
+      ('estado con símbolos', $q$select resultado from public.cobro_registrar_pago('S31PAG_I', 'S31COB_B4', 1234.50, 'ARS', 'Aprobado!', 'real', now())$q$)
+    ) as t(que, sql)
+  loop
+    v_res := public._test_s31_val('service_role', null, r.sql);
+    if v_res not like 'ERR|22023|%' then v_mal := v_mal || format('[%s: %s] ', r.que, v_res); end if;
+  end loop;
+  v_a := public._test_s31_pago_ok('S31PAG_D1', 'S31COB_NUEVO', 'real', 6000);
+  v_ev := (select count(*) from elan_privado.mp_eventos where tipo = 'payment' and mp_id = 'S31PAG_D1');
+  v_b := public._test_s31_cobro('S31COB_NUEVO', 'S31PLAN_B', 'authorized', 6001);
+  v_ph := public._test_s31_ph(public._test_get('s31_t2'));
+  v_c := public._test_s31_pago_ok('S31PAG_D1', 'S31COB_NUEVO', 'real', 6002);
+  perform public._test_chk(c_caso,
+    v_mal = '' and (select count(*) from elan_privado.mp_pagos) = v_n0 + 1 and v_a = 'cobro_desconocido|false|-' and v_ev = 1
+      and v_b = 'registrado|cancelar_en_mp|authorized|true|true' and v_ph is null and v_c = 'sumado|true|-'
+      and public._test_s31_ph(public._test_get('s31_t2')) is not null,
+    format('inválidos que no dieron 22023: [%s] | cobro desconocido=%s (avisos=%s) | cobro registrado=%s | reintento=%s', v_mal, v_a, v_ev, v_b, v_c));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.28 mp_eventos: una vez por aviso y sin datos personales
+do $$
+declare
+  c_caso constant text := '31.28 mp_eventos y el resto de tablas de cobros: ningún dato personal (ninguna columna de correo, nombre, titular, tarjeta, documento ni teléfono; mp_eventos solo guarda id, tipo, id de Mercado Pago, estado, monto y fechas); un mismo (tipo, id, estado) queda UNA vez aunque el aviso llegue repetido (y otro estado del mismo pago es otra fila); un duplicado puesto a mano da 23505; un tipo inválido da 23514';
+  v_cols text; v_pers int; v_n_aprob bigint; v_n_proc bigint; v_dup text; v_tipo text; v_total_cols int;
+begin
+  select string_agg(column_name, ',' order by ordinal_position) into v_cols
+    from information_schema.columns where table_schema = 'elan_privado' and table_name = 'mp_eventos';
+  select count(*) into v_pers from information_schema.columns
+   where table_schema = 'elan_privado' and table_name in ('cobro_config', 'mp_planes', 'mp_cobros', 'mp_pagos', 'mp_eventos')
+     and column_name ~* '(mail|correo|nombre|name|titular|holder|tarjeta|card|dni|documento|cuit|cuil|tel|phone|payer|apellido|direccion|address)';
+  select count(*) into v_total_cols from information_schema.columns where table_schema = 'elan_privado' and table_name = 'mp_eventos';
+  v_n_aprob := (select count(*) from elan_privado.mp_eventos where tipo = 'payment' and mp_id = 'S31PAG_1' and estado = 'approved');
+  v_n_proc := (select count(*) from elan_privado.mp_eventos where tipo = 'payment' and mp_id = 'S31PAG_1' and estado = 'refunded');
+  v_dup := public._test_s31_sql('postgres', null, $q$insert into elan_privado.mp_eventos (tipo, mp_id, estado) values ('payment', 'S31PAG_1', 'approved')$q$);
+  v_tipo := public._test_s31_sql('postgres', null, $q$insert into elan_privado.mp_eventos (tipo, mp_id, estado) values ('otro', 'S31PAG_1', 'approved')$q$);
+  perform public._test_chk(c_caso,
+    v_cols = 'id,tipo,mp_id,estado,monto,mp_fecha,created_at' and v_pers = 0 and v_n_aprob = 1 and v_n_proc = 1
+      and v_dup like 'ERR|23505|%' and v_tipo like 'ERR|23514|%',
+    format('columnas de mp_eventos=%s | columnas con datos personales en las 5 tablas=%s | approved=%s processed=%s | duplicado a mano=%s | tipo malo=%s', v_cols, v_pers, v_n_aprob, v_n_proc, v_dup, v_tipo));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.29 Inmutabilidad
+do $$
+declare
+  c_caso constant text := '31.29 Inmutabilidad: de un pago que sumó un mes no se pueden cambiar el id, la cuenta, el cobro, el monto, la moneda, el modo, el motivo, las fechas de antes y después ni sumo_mes (42501), ni borrarlo ni vaciar la tabla; el estado SÍ puede pasar a devuelto y a contracargo; de mp_cobros no se cambian el id de Mercado Pago, el plan, la cuenta (es_duplicado SÍ se recalcula: ya no está protegido), no se reactiva uno cancelado ni se retrocede su fecha, y no se borra; de mp_planes no se cambian la cuenta, el monto, el modo ni un plan ya guardado, y no se borra; mp_eventos es de solo agregar; sin UPDATE ni DELETE sin WHERE en ninguna';
+  v_mal text := ''; r record; v_res text;
+begin
+  for r in
+    select * from (values
+      ('pago: id', $q$update elan_privado.mp_pagos set mp_pago_id = 'S31PAG_ZZ' where mp_pago_id = 'S31PAG_1'$q$),
+      ('pago: cuenta', $q$update elan_privado.mp_pagos set transportista_id = gen_random_uuid() where mp_pago_id = 'S31PAG_1'$q$),
+      ('pago: cobro', $q$update elan_privado.mp_pagos set cobro_id = cobro_id + 1000 where mp_pago_id = 'S31PAG_1'$q$),
+      ('pago: monto', $q$update elan_privado.mp_pagos set monto = 1 where mp_pago_id = 'S31PAG_1'$q$),
+      ('pago: moneda', $q$update elan_privado.mp_pagos set moneda = 'USD' where mp_pago_id = 'S31PAG_1'$q$),
+      ('pago: modo', $q$update elan_privado.mp_pagos set modo = 'prueba' where mp_pago_id = 'S31PAG_1'$q$),
+      ('pago: antes', $q$update elan_privado.mp_pagos set pagado_hasta_antes = now() where mp_pago_id = 'S31PAG_1'$q$),
+      ('pago: después', $q$update elan_privado.mp_pagos set pagado_hasta_despues = now() where mp_pago_id = 'S31PAG_1'$q$),
+      ('pago: sumo_mes', $q$update elan_privado.mp_pagos set sumo_mes = false, motivo = 'monto_distinto', pagado_hasta_antes = null, pagado_hasta_despues = null where mp_pago_id = 'S31PAG_1'$q$),
+      ('pago: borrar', $q$delete from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_1'$q$),
+      ('pago: vaciar', $q$truncate elan_privado.mp_pagos$q$),
+      ('cobro: id MP', $q$update elan_privado.mp_cobros set mp_cobro_id = 'S31COB_ZZ' where mp_cobro_id = 'S31COB_A2'$q$),
+      ('cobro: plan', $q$update elan_privado.mp_cobros set plan_id = plan_id + 1000 where mp_cobro_id = 'S31COB_A2'$q$),
+      ('cobro: cuenta', $q$update elan_privado.mp_cobros set transportista_id = gen_random_uuid() where mp_cobro_id = 'S31COB_A2'$q$),
+      ('cobro: reactivar', $q$update elan_privado.mp_cobros set estado = 'authorized' where mp_cobro_id = 'S31COB_A1'$q$),
+      ('cobro: fecha atrás', $q$update elan_privado.mp_cobros set mp_modificado_at = mp_modificado_at - interval '1 day' where mp_cobro_id = 'S31COB_A2'$q$),
+      ('cobro: borrar', $q$delete from elan_privado.mp_cobros where mp_cobro_id = 'S31COB_A2'$q$),
+      ('cobro: vaciar', $q$truncate elan_privado.mp_cobros$q$),
+      ('plan: cuenta', $q$update elan_privado.mp_planes set transportista_id = gen_random_uuid() where mp_plan_id = 'S31PLAN_A'$q$),
+      ('plan: monto', $q$update elan_privado.mp_planes set monto = 1 where mp_plan_id = 'S31PLAN_A'$q$),
+      ('plan: modo', $q$update elan_privado.mp_planes set modo = 'prueba' where mp_plan_id = 'S31PLAN_A'$q$),
+      ('plan: id ya guardado', $q$update elan_privado.mp_planes set mp_plan_id = 'S31PLAN_ZZ' where mp_plan_id = 'S31PLAN_A'$q$),
+      ('plan: borrar', $q$delete from elan_privado.mp_planes where mp_plan_id = 'S31PLAN_A'$q$),
+      ('plan: vaciar', $q$truncate elan_privado.mp_planes$q$),
+      ('evento: modificar', $q$update elan_privado.mp_eventos set estado = 'otro' where mp_id = 'S31PAG_1'$q$),
+      ('evento: borrar', $q$delete from elan_privado.mp_eventos where mp_id = 'S31PAG_1'$q$),
+      ('evento: vaciar', $q$truncate elan_privado.mp_eventos$q$)
+    ) as t(que, sql)
+  loop
+    v_res := public._test_s31_sql('postgres', null, r.sql);
+    -- Vaciar mp_cobros o mp_planes también lo frena la FK (0A000) antes que el trigger: da igual, no se puede.
+    if v_res not like 'ERR|42501|%' and not (r.que in ('cobro: vaciar', 'plan: vaciar') and v_res like 'ERR|0A000|%') then v_mal := v_mal || format('[%s: %s] ', r.que, v_res); end if;
+  end loop;
+  v_res := public._test_s31_sql('postgres', null, $q$update elan_privado.mp_pagos set estado = 'refunded' where mp_pago_id = 'S31PAG_1'$q$)
+        || public._test_s31_sql('postgres', null, $q$update elan_privado.mp_pagos set estado = 'charged_back' where mp_pago_id = 'S31PAG_1'$q$);
+  perform public._test_chk(c_caso,
+    v_mal = '' and v_res = 'OKOK' and (select estado from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_1') = 'charged_back'
+      and (select mp_plan_id from elan_privado.mp_planes where mp_plan_id = 'S31PLAN_A') = 'S31PLAN_A',
+    format('cambios que NO dieron 42501: [%s] | estado a devuelto y contracargo=%s', v_mal, v_res));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.30 Panel de la dueña: pagos con problemas
+do $$
+declare
+  c_caso constant text := '31.30 admin_cobros_con_problemas lista, con su tipo, los pagos rechazados (rechazado), devueltos (devuelto), en contracargo (contracargo), en mediación (in_mediation = en_disputa), con monto, moneda o modo raro (monto_raro, moneda_rara, modo_raro) y los que no sumaron por una cuenta que ya no existe (sin_cuenta); NO lista los aprobados que sumaron (tampoco el de una cuenta borrada), ni los pendientes; muestra el nombre de la cuenta (no el correo) y si la cuenta existe';
+  v_lista text; v_no text; v_nombre text; v_existe text;
+begin
+  v_lista := public._test_s31_val('authenticated', public._test_get('s31_u8'),
+    $q$select string_agg(mp_pago_id || '=' || tipo_problema, ',' order by mp_pago_id) from public.admin_cobros_con_problemas()
+        where mp_pago_id in ('S31PAG_1', 'S31PAG_2', 'S31PAG_3', 'S31PAG_5', 'S31PAG_M2', 'S31PAG_M3', 'S31PAG_M4', 'S31PAG_M5', 'S31PAG_M6', 'S31PAG_M7', 'S31PAG_M8', 'S31PAG_C2')$q$);
+  v_no := public._test_s31_val('authenticated', public._test_get('s31_u8'),
+    $q$select count(*)::text from public.admin_cobros_con_problemas()
+        where mp_pago_id in ('S31PAG_4', 'S31PAG_M1', 'S31PAG_C1', 'S31PAG_G20', 'S31PAG_F11', 'S31PAG_D1')$q$);
+  v_nombre := public._test_s31_val('authenticated', public._test_get('s31_u8'),
+    $q$select nombre from public.admin_cobros_con_problemas() where mp_pago_id = 'S31PAG_M2'$q$);
+  v_existe := public._test_s31_val('authenticated', public._test_get('s31_u8'),
+    $q$select cuenta_existe::text || '/' || coalesce(nombre, '-') || '/' || sumo_mes::text from public.admin_cobros_con_problemas() where mp_pago_id = 'S31PAG_C2'$q$);
+  perform public._test_chk(c_caso,
+    v_lista = 'S31PAG_1=contracargo,S31PAG_2=contracargo,S31PAG_3=rechazado,S31PAG_5=devuelto,S31PAG_C2=sin_cuenta,S31PAG_M2=monto_raro,S31PAG_M3=monto_raro,S31PAG_M4=moneda_rara,S31PAG_M5=moneda_rara,S31PAG_M6=modo_raro,S31PAG_M7=en_disputa,S31PAG_M8=rechazado'
+      and v_no = '0' and v_nombre = 'S31 A' and v_existe = 'false/-/false',
+    format('lista=%s | los que no deben estar=%s | nombre=%s | pago de cuenta borrada=%s', v_lista, v_no, v_nombre, v_existe));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.31 admin_listar_suscripciones: cobro_automatico
+do $$
+declare
+  c_caso constant text := '31.31 admin_listar_suscripciones() agrega cobro_automatico AL FINAL: true con un cobro vivo (authorized, también uno duplicado), false sin cobro o con el cobro cancelado, y no cambia el resto de las columnas (el orden y los valores viejos siguen: la fila de A coincide con la que arma admin_sumar_mes)';
+  v_a text; v_b text; v_c text; v_d text; v_e text; v_f text; v_cmp boolean;
+begin
+  v_a := public._test_s31_val('authenticated', public._test_get('s31_u8'), format($q$select cobro_automatico::text from public.admin_listar_suscripciones() where transportista_id = %L$q$, public._test_get('s31_t1')));
+  v_b := public._test_s31_val('authenticated', public._test_get('s31_u8'), format($q$select cobro_automatico::text from public.admin_listar_suscripciones() where transportista_id = %L$q$, public._test_get('s31_t2')));
+  v_c := public._test_s31_val('authenticated', public._test_get('s31_u8'), format($q$select cobro_automatico::text from public.admin_listar_suscripciones() where transportista_id = %L$q$, public._test_get('s31_t21')));
+  v_d := public._test_s31_val('authenticated', public._test_get('s31_u8'), format($q$select cobro_automatico::text from public.admin_listar_suscripciones() where transportista_id = %L$q$, public._test_get('s31_t11')));
+  perform public._test_s31_sql('postgres', null, $q$update elan_privado.mp_cobros set estado = 'cancelled', mp_modificado_at = mp_modificado_at + interval '1 minute' where mp_cobro_id = 'S31COB_N11'$q$);
+  v_e := public._test_s31_val('authenticated', public._test_get('s31_u8'), format($q$select cobro_automatico::text from public.admin_listar_suscripciones() where transportista_id = %L$q$, public._test_get('s31_t11')));
+  v_f := public._test_s31_val('authenticated', public._test_get('s31_u8'), format($q$select cobro_automatico::text from public.admin_listar_suscripciones() where transportista_id = %L$q$, public._test_get('s31_t12')));
+  select (to_jsonb(l) - 'cobro_automatico') = to_jsonb(f) into v_cmp
+    from (select * from public.fn_admin_filas((public._test_get('s31_t1'))::uuid)) f,
+         lateral (select * from public.fn_admin_filas(null) x where x.transportista_id = f.transportista_id) l
+   limit 1;
+  perform public._test_chk(c_caso,
+    v_a = 'true' and v_b = 'true' and v_c = 'false' and v_d = 'true' and v_e = 'false' and v_f = 'true' and v_cmp is true,
+    format('A=%s B(con duplicado)=%s sin cobro=%s | cuenta 11 vivo=%s cancelado=%s | cuenta 12=%s | resto igual=%s', v_a, v_b, v_c, v_d, v_e, v_f, v_cmp));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.32 Con un cobro vivo no se puede abrir otro pago
+do $$
+declare
+  c_caso constant text := '31.32 cobro_preparar con un cobro vivo da PT409 cobro_vivo (también si el vivo es un duplicado) y no anota nada; con el cobro cancelado vuelve a andar y devuelve el plan ya guardado; cobro_guardar_plan sigue siendo idempotente con un cobro vivo';
+  v_a text; v_b text; v_c text; v_g text; v_intentos_antes int; v_intentos_desp int;
+begin
+  perform public._test_s31_cfg('real', 1234.50);
+  select intentos into v_intentos_antes from elan_privado.mp_planes where mp_plan_id = 'S31PLAN_A';
+  v_a := public._test_s31_prep(public._test_get('s31_u1'));
+  v_b := public._test_s31_prep(public._test_get('s31_u2'));
+  select intentos into v_intentos_desp from elan_privado.mp_planes where mp_plan_id = 'S31PLAN_A';
+  v_g := public._test_s31_guardar(public._test_get('s31_u1'), 1234.50, 'real', 'S31PLAN_A');
+  v_c := public._test_s31_prep(public._test_get('s31_u11'));
+  perform public._test_chk(c_caso,
+    v_a like 'ERR|PT409|cobro_vivo|%' and v_b like 'ERR|PT409|cobro_vivo|%' and v_intentos_antes = v_intentos_desp
+      and v_g = 'S31PLAN_A|true' and v_c = '1234.50|real|S31PLAN_N11',
+    format('A con cobro vivo=%s | B (vivo y duplicado)=%s | intentos de A %s -> %s | guardar=%s | cuenta 11 (cancelado)=%s', v_a, v_b, v_intentos_antes, v_intentos_desp, v_g, v_c));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.33 Concurrencia: lo que se puede comprobar sin dos sesiones (orden de locks y claves únicas)
+do $$
+declare
+  c_caso constant text := '31.33 Concurrencia por diseño (PGlite no tiene dos sesiones): todas las funciones cobro_* toman fn_cobro_bloquear ANTES de leer o escribir mp_cobros o mp_pagos; fn_cobro_bloquear toma el lock avisorio de la cuenta y DESPUÉS la fila de suscripciones FOR UPDATE (y de verdad deja el lock avisorio tomado); borrar_mi_cuenta toma el lock de la cuenta (transportistas) y después el del cobro, chequea el cobro vivo después de la contraseña, antes de borrar y fuera del bloque que convierte errores en PT500; admin_sumar_mes y fn_admin_filas no dependen de las tablas de cobros; las claves únicas que respaldan la idempotencia existen (id de pago real, un cobro vivo por cuenta, plan por cuenta+monto+modo)';
+  v_mal text := ''; v_src text; v_pos_b int; v_n_adv_antes int; v_n_adv_desp int; v_ok boolean; v_pk text; v_u1 text; v_u2 text;
+begin
+  select regexp_replace(regexp_replace(prosrc, '--[^\n]*', '', 'g'), '\s+', ' ', 'g') into v_src from pg_proc where oid = 'public.cobro_registrar_pago(text, text, numeric, text, text, text, timestamptz, timestamptz)'::regprocedure;
+  v_pos_b := position('fn_cobro_bloquear' in v_src);
+  if v_pos_b = 0 or v_pos_b > position('from elan_privado.mp_pagos p where p.mp_pago_id = p_mp_pago_id for update' in v_src)
+     or v_pos_b > position('update public.suscripciones' in v_src) then
+    v_mal := v_mal || '[registrar_pago] ';
+  end if;
+  select regexp_replace(regexp_replace(prosrc, '--[^\n]*', '', 'g'), '\s+', ' ', 'g') into v_src from pg_proc where oid = 'public.cobro_registrar_cobro(text, text, text, timestamptz)'::regprocedure;
+  v_pos_b := position('fn_cobro_bloquear' in v_src);
+  if v_pos_b = 0 or v_pos_b > position('from elan_privado.mp_cobros c where c.mp_cobro_id = p_mp_cobro_id for update' in v_src)
+     or v_pos_b > position('insert into elan_privado.mp_cobros' in v_src) then
+    v_mal := v_mal || '[registrar_cobro] ';
+  end if;
+  select regexp_replace(regexp_replace(prosrc, '--[^\n]*', '', 'g'), '\s+', ' ', 'g') into v_src from pg_proc where oid = 'public.cobro_preparar(uuid)'::regprocedure;
+  if position('fn_cobro_bloquear' in v_src) = 0 or position('fn_cobro_bloquear' in v_src) > position('insert into elan_privado.mp_planes' in v_src)
+     or position('fn_cobro_bloquear' in v_src) > position('from elan_privado.mp_cobros' in v_src) then
+    v_mal := v_mal || '[preparar] ';
+  end if;
+  select regexp_replace(regexp_replace(prosrc, '--[^\n]*', '', 'g'), '\s+', ' ', 'g') into v_src from pg_proc where oid = 'public.cobro_retirar_plan(text)'::regprocedure;
+  if position('fn_cobro_bloquear' in v_src) = 0 or position('fn_cobro_bloquear' in v_src) > position('from elan_privado.mp_planes pl where pl.mp_plan_id = p_mp_plan_id for update' in v_src)
+     or position('fn_cobro_bloquear' in v_src) > position('update elan_privado.mp_planes' in v_src) then
+    v_mal := v_mal || '[retirar_plan] ';
+  end if;
+  select regexp_replace(regexp_replace(prosrc, '--[^\n]*', '', 'g'), '\s+', ' ', 'g') into v_src from pg_proc where oid = 'public.cobro_guardar_plan(uuid, numeric, text, text)'::regprocedure;
+  if position('fn_cobro_bloquear' in v_src) = 0 or position('fn_cobro_bloquear' in v_src) > position('from elan_privado.mp_planes pl' in v_src) then
+    v_mal := v_mal || '[guardar_plan] ';
+  end if;
+  select regexp_replace(regexp_replace(prosrc, '--[^\n]*', '', 'g'), '\s+', ' ', 'g') into v_src from pg_proc where oid = 'public.fn_cobro_bloquear(uuid)'::regprocedure;
+  if position('pg_advisory_xact_lock' in v_src) = 0 or position('pg_advisory_xact_lock' in v_src) > position('for update' in v_src)
+     or position('from public.suscripciones' in v_src) = 0 or position('hashtext(''cobro:''' in v_src) = 0 then
+    v_mal := v_mal || '[fn_cobro_bloquear] ';
+  end if;
+  select regexp_replace(regexp_replace(prosrc, '--[^\n]*', '', 'g'), '\s+', ' ', 'g') into v_src from pg_proc where oid = 'public.borrar_mi_cuenta(text)'::regprocedure;
+  if not (position('reautenticado' in v_src) > 0
+          and position('reautenticado' in v_src) < position('onboarding:' in v_src)
+          and position('onboarding:' in v_src) < position('from public.transportistas t where t.id = v_tid for update' in v_src)
+          and position('from public.transportistas t where t.id = v_tid for update' in v_src) < position('fn_cobro_bloquear' in v_src)
+          and position('fn_cobro_bloquear' in v_src) < position('cobro_automatico_activo' in v_src)
+          and position('cobro_automatico_activo' in v_src) < position('delete from public.miembros' in v_src)
+          and position('cobro_automatico_activo' in v_src) < position('exception when others' in v_src)) then
+    v_mal := v_mal || '[borrar_mi_cuenta] ';
+  end if;
+  select regexp_replace(regexp_replace(prosrc, '--[^\n]*', '', 'g'), '\s+', ' ', 'g') into v_src from pg_proc where oid = 'public.admin_sumar_mes(uuid, uuid)'::regprocedure;
+  if position('elan_privado' in v_src) > 0 or position('for update' in v_src) = 0 then v_mal := v_mal || '[admin_sumar_mes] '; end if;
+  select regexp_replace(regexp_replace(prosrc, '--[^\n]*', '', 'g'), '\s+', ' ', 'g') into v_src from pg_proc where oid = 'public.fn_admin_filas(uuid)'::regprocedure;
+  if position('elan_privado' in v_src) > 0 then v_mal := v_mal || '[fn_admin_filas] '; end if;
+
+  -- El lock avisorio queda realmente tomado (se ve en pg_locks, de esta sesión).
+  select count(*) into v_n_adv_antes from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted;
+  v_ok := public.fn_cobro_bloquear(gen_random_uuid());
+  select count(*) into v_n_adv_desp from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted;
+
+  select string_agg(pg_get_constraintdef(c.oid), ' ; ' order by c.conname) into v_pk
+    from pg_constraint c where c.conrelid = 'elan_privado.mp_pagos'::regclass and c.contype = 'p';
+  select pg_get_indexdef('elan_privado.mp_cobros_un_vivo_por_cuenta_idx'::regclass) into v_u1;
+  select pg_get_indexdef('elan_privado.mp_planes_cuenta_monto_modo_key'::regclass) into v_u2;
+
+  perform public._test_chk(c_caso,
+    v_mal = '' and v_ok is false and v_n_adv_desp = v_n_adv_antes + 1 and v_pk = 'PRIMARY KEY (mp_pago_id)'
+      and v_u1 like '%UNIQUE INDEX%(transportista_id)%' and v_u2 like '%UNIQUE%(transportista_id, monto, modo)%WHERE%retirado_at IS NULL%',
+    format('orden de locks mal en: [%s] | fn_cobro_bloquear devolvió %s y los locks avisorios pasaron de %s a %s | pk de pagos=%s | índice del vivo=%s | plan=%s', v_mal, v_ok, v_n_adv_antes, v_n_adv_desp, v_pk, v_u1, v_u2));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.36 Un pending abandonado no le gana a un cobro autorizado: no frena el pago nuevo pero sí el borrado de la cuenta
+do $$
+declare
+  c_caso constant text := '31.36 Un pending abandonado: la cuenta puede pagar (puede_pagar_automatico = true, cobro_estado = pending) y cobro_preparar anda, pero borrar_mi_cuenta se niega (PT409); el cobro autorizado nuevo NO es duplicado, ahora sí frena el pago (PT409 cobro_vivo) y manda en cobro_estado; si el pending viejo se autoriza después, pasa a duplicado, devuelve cancelar_en_mp con otro_cobro_id = el nuevo y cobro_para_cancelar devuelve primero el nuevo; con el nuevo cancelado, repetir el aviso del viejo lo deja de ser duplicado';
+  v_uid text; v_ms_a text; v_est_a text; v_prep_a text; v_borrar text; v_n text; v_ms_b text; v_est_b text; v_prep_b text; v_viejo text; v_par text; v_est_c text; v_n_cancel text; v_par2 text; v_viejo2 text; v_ms_d text; v_par0 text;
+begin
+  perform public._test_s31_cfg('real', 1234.50);
+  perform public._test_s31_cuenta_con_cobro(22, 'h31@test.elan', 'S31 H', 'real', 'pending');
+  v_uid := public._test_get('s31_u22');
+  v_ms_a := public._test_s31_ms(v_uid);
+  v_est_a := public._test_s31_ms2(v_uid);
+  v_prep_a := public._test_s31_prep(v_uid);
+  v_borrar := public._test_s31_sql('authenticated', v_uid, 'select public.borrar_mi_cuenta(''BORRAR'')', public._test_s31_pw(30));
+  v_n := public._test_s31_cobro2('S31COB_N22B', 'S31PLAN_N22', 'authorized', 100);
+  v_ms_b := public._test_s31_ms(v_uid);
+  v_est_b := public._test_s31_ms2(v_uid);
+  v_prep_b := public._test_s31_prep(v_uid);
+  v_par0 := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', v_uid));
+  v_viejo := public._test_s31_cobro2('S31COB_N22', 'S31PLAN_N22', 'authorized', 110);
+  v_par := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', v_uid));
+  v_est_c := public._test_s31_ms2(v_uid);
+  v_n_cancel := public._test_s31_cobro2('S31COB_N22B', 'S31PLAN_N22', 'cancelled', 120);
+  v_par2 := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', v_uid));
+  v_viejo2 := public._test_s31_cobro2('S31COB_N22', 'S31PLAN_N22', 'authorized', 110);
+  v_ms_d := public._test_s31_ms(v_uid);
+  perform public._test_chk(c_caso,
+    v_ms_a = '1234.50|true|true|false' and v_est_a = 'pending' and v_prep_a = '1234.50|real|S31PLAN_N22'
+      and v_borrar like 'ERR|PT409|cobro_automatico_activo|%'
+      and v_n = 'registrado|ninguna|authorized|false|true|-'
+      and v_ms_b = '1234.50|false|true|false' and v_est_b = 'authorized' and v_prep_b like 'ERR|PT409|cobro_vivo|%'
+      and v_par0 = 'S31COB_N22B' and v_viejo = 'actualizado|cancelar_en_mp|authorized|true|true|S31COB_N22B'
+      and v_par = 'S31COB_N22B' and v_est_c = 'authorized'
+      and v_n_cancel = 'actualizado|ninguna|cancelled|false|true|-' and v_par2 = 'S31COB_N22'
+      and v_viejo2 = 'sin_cambios|ninguna|authorized|false|true|-' and v_ms_d = '1234.50|false|true|false',
+    format('pending: ms=%s estado=%s preparar=%s borrar=%s | nuevo authorized=%s ms=%s estado=%s preparar=%s | para cancelar con un pending y un authorized=%s | viejo autorizado=%s | para cancelar=%s estado=%s | nuevo cancelado=%s | para cancelar=%s | viejo repetido=%s ms=%s',
+      v_ms_a, v_est_a, v_prep_a, v_borrar, v_n, v_ms_b, v_est_b, v_prep_b, v_par0, v_viejo, v_par, v_est_c, v_n_cancel, v_par2, v_viejo2, v_ms_d));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.37 otro_cobro_id, dos activos no duplicados a mano, duplicados que dejan de serlo, avisos ignorados
+do $$
+declare
+  c_caso constant text := '31.37 otro_cobro_id es el id del activo no duplicado que choca (NULL si no hay); un authorized y un paused duplicados se marcan y cobro_para_cancelar los da de a uno (primero el no duplicado, después otros activos) hasta NULL; un aviso más viejo (ignorado_viejo) o de un cobro ya cancelado (ignorado_final) no recalcula nada; con el original cancelado, repetir el aviso del duplicado (sin_cambios) lo vuelve no duplicado; el índice rechaza a mano dos activos no duplicados (23505)';
+  v_uid text; v_h1 text; v_h2 text; v_n23 text; v_man text; v_flag text; v_par1 text; v_viejo text; v_h2c text; v_h2f text; v_par2 text; v_n23c text; v_par3 text; v_h1b text; v_par4 text; v_dup_flag text;
+begin
+  perform public._test_s31_cuenta_con_cobro(23, 'i31@test.elan', 'S31 I', 'real', 'authorized');
+  v_uid := public._test_get('s31_u23');
+  v_h1 := public._test_s31_cobro2('S31COB_H1', 'S31PLAN_N23', 'authorized', 10);
+  v_h2 := public._test_s31_cobro2('S31COB_H2', 'S31PLAN_N23', 'paused', 15);
+  v_n23 := public._test_s31_cobro2('S31COB_N23', 'S31PLAN_N23', 'authorized', 0);
+  v_man := public._test_s31_sql('postgres', null, $q$insert into elan_privado.mp_cobros (mp_cobro_id, plan_id, transportista_id, estado, mp_modificado_at)
+    select 'S31COB_H9', id, transportista_id, 'paused', now() from elan_privado.mp_planes where mp_plan_id = 'S31PLAN_N23'$q$);
+  v_flag := public._test_s31_sql('postgres', null, $q$update elan_privado.mp_cobros set es_duplicado = false where mp_cobro_id = 'S31COB_H2'$q$);
+  v_par1 := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', v_uid));
+  v_viejo := public._test_s31_cobro2('S31COB_H1', 'S31PLAN_N23', 'cancelled', 5);
+  v_h2c := public._test_s31_cobro2('S31COB_H2', 'S31PLAN_N23', 'cancelled', 20);
+  v_h2f := public._test_s31_cobro2('S31COB_H2', 'S31PLAN_N23', 'authorized', 30);
+  v_par2 := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', v_uid));
+  v_n23c := public._test_s31_cobro2('S31COB_N23', 'S31PLAN_N23', 'cancelled', 40);
+  v_dup_flag := (select es_duplicado::text from elan_privado.mp_cobros where mp_cobro_id = 'S31COB_H1');
+  v_par3 := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', v_uid));
+  v_h1b := public._test_s31_cobro2('S31COB_H1', 'S31PLAN_N23', 'authorized', 10);
+  v_par4 := public._test_s31_val('service_role', null, format('select public.cobro_para_cancelar(%L)', v_uid));
+  perform public._test_chk(c_caso,
+    v_h1 = 'registrado|cancelar_en_mp|authorized|true|true|S31COB_N23'
+      and v_h2 = 'registrado|cancelar_en_mp|paused|true|true|S31COB_N23'
+      and v_n23 = 'sin_cambios|ninguna|authorized|false|true|-'
+      and v_man like 'ERR|23505|%' and v_flag like 'ERR|23505|%'
+      and v_par1 = 'S31COB_N23'
+      and v_viejo = 'ignorado_viejo|cancelar_en_mp|authorized|true|true|S31COB_N23'
+      and v_h2c = 'actualizado|ninguna|cancelled|false|true|-'
+      and v_h2f = 'ignorado_final|cancelar_en_mp|cancelled|false|true|-'
+      and v_par2 = 'S31COB_N23'
+      and v_n23c = 'actualizado|ninguna|cancelled|false|true|-'
+      and v_dup_flag = 'true' and v_par3 = 'S31COB_H1'
+      and v_h1b = 'sin_cambios|ninguna|authorized|false|true|-' and v_par4 = 'S31COB_H1',
+    format('H1=%s | H2=%s | N23 repetido=%s | activo a mano=%s | sacar la marca=%s | para cancelar=%s | H1 viejo=%s | H2 cancelado=%s | H2 reactivado=%s | para cancelar=%s | N23 cancelado=%s (H1 sigue marcado=%s) | para cancelar=%s | H1 repetido=%s | para cancelar=%s',
+      v_h1, v_h2, v_n23, v_man, v_flag, v_par1, v_viejo, v_h2c, v_h2f, v_par2, v_n23c, v_dup_flag, v_par3, v_h1b, v_par4));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.38 cobro_estado de mi_suscripcion(): authorized, paused, pending y NULL
+do $$
+declare
+  c_caso constant text := '31.38 mi_suscripcion().cobro_estado (entre cobro_automatico e intento_de_pago): authorized, paused y pending según el cobro vivo de la cuenta, y NULL sin cobro o con el cobro cancelado; con un pending y un authorized manda el authorized; cobro_automatico sigue siendo «hay un cobro vivo»';
+  v_uid text; v_sin text; v_a text; v_p text; v_pe text; v_c text; v_cols text; v_ms_c text;
+begin
+  perform public._test_s31_cfg('real', 1234.50);
+  perform public._test_s31_cuenta(24, 'j31@test.elan', 'S31 J');
+  perform public._test_s31_cuenta_con_cobro(25, 'k31@test.elan', 'S31 K', 'real', 'authorized');
+  v_sin := public._test_s31_ms2(public._test_get('s31_u24'));
+  v_uid := public._test_get('s31_u25');
+  v_a := public._test_s31_ms2(v_uid);
+  perform public._test_s31_cobro('S31COB_N25', 'S31PLAN_N25', 'paused', 10);
+  v_p := public._test_s31_ms2(v_uid);
+  perform public._test_s31_sql('postgres', null, $q$update elan_privado.mp_cobros set estado = 'pending', mp_modificado_at = mp_modificado_at + interval '1 minute' where mp_cobro_id = 'S31COB_N25'$q$);
+  v_pe := public._test_s31_ms2(v_uid);
+  perform public._test_s31_cobro('S31COB_N25', 'S31PLAN_N25', 'cancelled', 100);
+  v_c := public._test_s31_ms2(v_uid);
+  v_ms_c := public._test_s31_ms(v_uid);
+  select string_agg(a.attname, ',' order by a.attnum) into v_cols
+    from pg_attribute a where a.attrelid = 'elan_privado.mp_cobros'::regclass and a.attnum > 0 and not a.attisdropped and a.attgenerated = 's';
+  perform public._test_chk(c_caso,
+    v_sin = '-' and v_a = 'authorized' and v_p = 'paused' and v_pe = 'pending' and v_c = '-'
+      and v_ms_c = '1234.50|true|false|false' and v_cols = 'vivo,activo',
+    format('sin cobro=%s | authorized=%s | paused=%s | pending=%s | cancelado=%s | ms con cancelado=%s | columnas generadas=%s', v_sin, v_a, v_p, v_pe, v_c, v_ms_c, v_cols));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.39 canceled (una sola «l») se acepta y se guarda como cancelled, también en la bitácora
+do $$
+declare
+  c_caso constant text := '31.39 cobro_registrar_cobro acepta canceled (con una sola l, en cualquier mayúscula o con espacios) y lo guarda como cancelled en mp_cobros y en mp_eventos; un cobro nuevo que llega canceled se registra cancelado y sin acción; un estado inventado sigue dando 22023';
+  v_a text; v_b text; v_c text; v_ev_ok bigint; v_ev_mal bigint; v_estado text;
+begin
+  perform public._test_s31_cuenta_con_cobro(26, 'l31@test.elan', 'S31 L', 'real', 'authorized');
+  v_a := public._test_s31_cobro2('S31COB_N26', 'S31PLAN_N26', 'canceled', 10);
+  v_b := public._test_s31_cobro2('S31COB_N26B', 'S31PLAN_N26', ' Canceled ', 20);
+  v_c := public._test_s31_cobro2('S31COB_N26C', 'S31PLAN_N26', 'cancelado', 30);
+  v_estado := (select estado from elan_privado.mp_cobros where mp_cobro_id = 'S31COB_N26');
+  v_ev_ok := (select count(*) from elan_privado.mp_eventos where tipo = 'preapproval' and mp_id in ('S31COB_N26', 'S31COB_N26B') and estado = 'cancelled');
+  v_ev_mal := (select count(*) from elan_privado.mp_eventos where tipo = 'preapproval' and mp_id like 'S31COB_N26%' and estado <> 'cancelled');
+  perform public._test_chk(c_caso,
+    v_a = 'actualizado|ninguna|cancelled|false|true|-' and v_b = 'registrado|ninguna|cancelled|false|true|-'
+      and v_c like 'ERR|22023|%' and v_estado = 'cancelled' and v_ev_ok = 2 and v_ev_mal = 0,
+    format('canceled=%s | " Canceled "=%s | estado inventado=%s | guardado=%s | eventos cancelled=%s y otros=%s', v_a, v_b, v_c, v_estado, v_ev_ok, v_ev_mal));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.40 Un pago en mediación (in_mediation) aparece en el panel como en_disputa, también si ya había sumado
+do $$
+declare
+  c_caso constant text := '31.40 Un pago in_mediation que nunca sumó (no_suma por estado) y otro que ya había sumado y pasa a in_mediation salen en admin_cobros_con_problemas como en_disputa, sin restar el mes ya sumado; un pago pending no sale; processed no sale (no es un problema, solo no suma)';
+  v_uid text; v_ph0 timestamptz; v_a text; v_b text; v_c text; v_d text; v_ph1 timestamptz; v_tipos text; v_ph2 timestamptz;
+begin
+  perform public._test_s31_cuenta_con_cobro(27, 'm31@test.elan', 'S31 M', 'real', 'authorized');
+  v_ph0 := public._test_s31_ph(public._test_get('s31_t27'));
+  v_a := public._test_s31_pago('S31PAG_Q1', 'S31COB_N27', 1234.50, 'ARS', 'in_mediation', 'real', 10);
+  v_b := public._test_s31_pago_ok('S31PAG_Q2', 'S31COB_N27', 'real', 20);
+  v_ph1 := public._test_s31_ph(public._test_get('s31_t27'));
+  v_c := public._test_s31_pago('S31PAG_Q2', 'S31COB_N27', 1234.50, 'ARS', 'in_mediation', 'real', 30);
+  v_ph2 := public._test_s31_ph(public._test_get('s31_t27'));
+  v_d := public._test_s31_pago('S31PAG_Q3', 'S31COB_N27', 1234.50, 'ARS', 'processed', 'real', 40);
+  v_tipos := public._test_s31_val('authenticated', public._test_get('s31_u8'),
+    $q$select string_agg(mp_pago_id || '=' || tipo_problema, ',' order by mp_pago_id) from public.admin_cobros_con_problemas() where mp_pago_id in ('S31PAG_Q1', 'S31PAG_Q2', 'S31PAG_Q3')$q$);
+  perform public._test_chk(c_caso,
+    v_a = 'no_suma|false|estado_no_aprobado' and v_b = 'sumado|true|-' and v_c = 'ya_sumado|true|-'
+      and v_ph1 is distinct from v_ph0 and v_ph2 = v_ph1 and v_d = 'no_suma|false|estado_no_aprobado'
+      and v_tipos = 'S31PAG_Q1=en_disputa,S31PAG_Q2=en_disputa',
+    format('mediación sin sumar=%s | aprobado=%s | pasa a mediación=%s (pagado_hasta %s -> %s -> %s) | processed=%s | panel=%s', v_a, v_b, v_c, v_ph0, v_ph1, v_ph2, v_d, v_tipos));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.41 Retirar un plan: la cuenta puede pagar de nuevo y lo viejo sigue reconocido
+do $$
+declare
+  c_caso constant text := '31.41 cobro_retirar_plan: true si lo retira ahora, false si ya estaba retirado o no existe, 22023 con un id inválido o NULL; retirar es definitivo (retirado_at no vuelve a NULL ni cambia: 42501); con el plan retirado, cobro_preparar crea uno nuevo (mp_plan_id NULL) y cobro_guardar_plan lo guarda sin pisar al viejo; los avisos tardíos del plan retirado se siguen reconociendo (cobro nuevo = registrado) y sus cobros siguen sumando un mes por pago';
+  v_uid text; v_p1 text; v_g1 text; v_c1 text; v_r1 text; v_r2 text; v_r3 text; v_r4 text; v_r5 text; v_pago text; v_vuelta text; v_cambio text; v_cancel text; v_p2 text; v_g2 text; v_p3 text; v_g3 text; v_tard text; v_n_planes text; v_ret text; v_rl text;
+begin
+  perform public._test_s31_cfg('real', 1234.50);
+  perform public._test_s31_cuenta(28, 'n31@test.elan', 'S31 N');
+  v_uid := public._test_get('s31_u28');
+  v_p1 := public._test_s31_prep(v_uid);
+  v_g1 := public._test_s31_guardar(v_uid, 1234.50, 'real', 'S31PLAN_R1');
+  v_c1 := public._test_s31_cobro2('S31COB_R1', 'S31PLAN_R1', 'authorized', 10);
+  v_r1 := public._test_s31_val('service_role', null, $q$select public.cobro_retirar_plan('S31PLAN_R1')::text$q$);
+  v_r2 := public._test_s31_val('service_role', null, $q$select public.cobro_retirar_plan('S31PLAN_R1')::text$q$);
+  v_r3 := public._test_s31_val('service_role', null, $q$select public.cobro_retirar_plan('S31PLAN_NOEXISTE_R')::text$q$);
+  v_r4 := public._test_s31_val('service_role', null, $q$select public.cobro_retirar_plan('S31 plan malo')::text$q$);
+  v_r5 := public._test_s31_val('service_role', null, $q$select public.cobro_retirar_plan(null)::text$q$);
+  v_vuelta := public._test_s31_sql('postgres', null, $q$update elan_privado.mp_planes set retirado_at = null where mp_plan_id = 'S31PLAN_R1'$q$);
+  v_cambio := public._test_s31_sql('postgres', null, $q$update elan_privado.mp_planes set retirado_at = now() + interval '1 day' where mp_plan_id = 'S31PLAN_R1'$q$);
+  v_pago := public._test_s31_pago_ok('S31PAG_R1', 'S31COB_R1', 'real', 20);
+  v_tard := public._test_s31_cobro2('S31COB_R1', 'S31PLAN_R1', 'cancelled', 30);
+  v_p2 := public._test_s31_prep(v_uid);
+  v_g2 := public._test_s31_guardar(v_uid, 1234.50, 'real', 'S31PLAN_R2');
+  v_p3 := public._test_s31_prep(v_uid);
+  v_g3 := public._test_s31_guardar(v_uid, 1234.50, 'real', 'S31PLAN_R1');
+  v_cancel := public._test_s31_cobro2('S31COB_R3', 'S31PLAN_R1', 'authorized', 40);
+  v_n_planes := (select count(*) || '/' || count(*) filter (where retirado_at is not null) from elan_privado.mp_planes where transportista_id = (public._test_get('s31_t28'))::uuid);
+  v_ret := (select (retirado_at is not null)::text from elan_privado.mp_planes where mp_plan_id = 'S31PLAN_R1');
+  v_rl := (select count(*)::text from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_R1' and sumo_mes);
+  perform public._test_chk(c_caso,
+    v_p1 = '1234.50|real|-' and v_g1 = 'S31PLAN_R1|true' and v_c1 like 'registrado|%'
+      and v_r1 = 'true' and v_r2 = 'false' and v_r3 = 'false' and v_r4 like 'ERR|22023|%' and v_r5 like 'ERR|22023|%'
+      and v_vuelta like 'ERR|42501|%' and v_cambio like 'ERR|42501|%'
+      and v_pago = 'sumado|true|-' and v_tard = 'actualizado|ninguna|cancelled|false|true|-'
+      and v_p2 = '1234.50|real|-' and v_g2 = 'S31PLAN_R2|true' and v_p3 = '1234.50|real|S31PLAN_R2' and v_g3 = 'S31PLAN_R2|false'
+      and v_cancel = 'registrado|ninguna|authorized|false|true|-' and v_n_planes = '2/1' and v_ret = 'true' and v_rl = '1',
+    format('preparar=%s guardar=%s | retirar=%s repetido=%s inexistente=%s malo=%s NULL=%s | volver a NULL=%s cambiar=%s | pago del plan retirado=%s | cobro del plan retirado cancelado=%s | preparar con plan retirado=%s guardar=%s preparar=%s guardar el viejo otra vez=%s | cobro nuevo sobre el plan retirado=%s | planes/retirados=%s', v_p1, v_g1, v_r1, v_r2, v_r3, v_r4, v_r5, v_vuelta, v_cambio, v_pago, v_tard, v_p2, v_g2, v_p3, v_g3, v_cancel, v_n_planes));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.42 Pagos con fechas desordenadas: un approved más viejo reemplaza a un pending, no a un rechazado
+do $$
+declare
+  c_caso constant text := '31.42 Un approved con fecha más vieja que la guardada SUMA si el pago todavía no sumó y lo guardado es pending o in_process (y guarda la fecha más nueva: no retrocede); con la MISMA fecha que el pending guardado también suma; sobre un rechazado más nuevo se ignora (ignorado_viejo); uno que ya sumó ignora un approved más viejo; un contracargo que vuelve a approved NO suma otro mes (ya_sumado y el mismo pagado_hasta); mp_pagado_at queda guardado';
+  v_a1 text; v_a2 text; v_f1 timestamptz; v_b1 text; v_b2 text; v_c1 text; v_c2 text; v_d1 text; v_d2 text; v_e1 text; v_e2 text; v_e3 text; v_ph_e1 timestamptz; v_ph_e3 timestamptz; v_est_e text; v_g text; v_pagado timestamptz; v_h text; v_n text;
+  v_base constant timestamptz := timestamptz '2027-01-10 12:00:00+00';
+begin
+  perform public._test_s31_cfg('real', 1234.50);
+  perform public._test_s31_cuenta_con_cobro(29, 'o31@test.elan', 'S31 O', 'real', 'authorized');
+  v_a1 := public._test_s31_pago('S31PAG_B1', 'S31COB_N29', 1234.50, 'ARS', 'pending', 'real', 100);
+  v_a2 := public._test_s31_pago('S31PAG_B1', 'S31COB_N29', 1234.50, 'ARS', 'approved', 'real', 90);
+  v_f1 := (select mp_modificado_at from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_B1');
+  v_b1 := public._test_s31_pago('S31PAG_B2', 'S31COB_N29', 1234.50, 'ARS', 'pending', 'real', 200);
+  v_b2 := public._test_s31_pago('S31PAG_B2', 'S31COB_N29', 1234.50, 'ARS', 'approved', 'real', 200);
+  v_c1 := public._test_s31_pago('S31PAG_B3', 'S31COB_N29', 1234.50, 'ARS', 'rejected', 'real', 300);
+  v_c2 := public._test_s31_pago('S31PAG_B3', 'S31COB_N29', 1234.50, 'ARS', 'approved', 'real', 290);
+  v_d1 := public._test_s31_pago('S31PAG_B4', 'S31COB_N29', 1234.50, 'ARS', 'in_process', 'real', 400);
+  v_d2 := public._test_s31_pago('S31PAG_B4', 'S31COB_N29', 1234.50, 'ARS', 'approved', 'real', 390);
+  v_e1 := public._test_s31_pago('S31PAG_B5', 'S31COB_N29', 1234.50, 'ARS', 'approved', 'real', 500);
+  v_ph_e1 := public._test_s31_ph(public._test_get('s31_t29'));
+  v_e2 := public._test_s31_pago('S31PAG_B5', 'S31COB_N29', 1234.50, 'ARS', 'charged_back', 'real', 510);
+  v_e3 := public._test_s31_pago('S31PAG_B5', 'S31COB_N29', 1234.50, 'ARS', 'approved', 'real', 520);
+  v_ph_e3 := public._test_s31_ph(public._test_get('s31_t29'));
+  v_est_e := (select estado from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_B5');
+  v_g := public._test_s31_pago('S31PAG_B5', 'S31COB_N29', 1234.50, 'ARS', 'approved', 'real', 505);
+  v_pagado := v_base + interval '2 days';
+  v_h := public._test_s31_val('service_role', null, format($q$select resultado || '|' || sumo_mes::text from public.cobro_registrar_pago('S31PAG_B6', 'S31COB_N29', 1234.50, 'ARS', 'approved', 'real', %L::timestamptz, %L::timestamptz)$q$, (v_base + interval '600 seconds')::text, v_pagado::text));
+  v_n := (select (mp_pagado_at = v_pagado)::text from elan_privado.mp_pagos where mp_pago_id = 'S31PAG_B6');
+  perform public._test_chk(c_caso,
+    v_a1 = 'no_suma|false|estado_no_aprobado' and v_a2 = 'sumado|true|-' and v_f1 = v_base + interval '100 seconds'
+      and v_b1 = 'no_suma|false|estado_no_aprobado' and v_b2 = 'sumado|true|-'
+      and v_c1 = 'no_suma|false|estado_no_aprobado' and v_c2 = 'ignorado_viejo|false|estado_no_aprobado'
+      and v_d1 = 'no_suma|false|estado_no_aprobado' and v_d2 = 'sumado|true|-'
+      and v_e1 = 'sumado|true|-' and v_e2 = 'ya_sumado|true|-' and v_e3 = 'ya_sumado|true|-' and v_ph_e3 = v_ph_e1 and v_est_e = 'approved'
+      and v_g = 'ignorado_viejo|true|-' and v_h = 'sumado|true' and v_n = 'true'
+      and (select count(*) from elan_privado.mp_pagos where transportista_id = (public._test_get('s31_t29'))::uuid and sumo_mes) = 5,
+    format('pending -> approved más viejo=%s/%s (fecha guardada %s) | misma fecha=%s/%s | rechazado -> approved más viejo=%s/%s | in_process -> approved más viejo=%s/%s | contracargo: %s -> %s -> vuelve a approved=%s (pagado_hasta %s -> %s, estado %s) | approved viejo sobre uno que sumó=%s | pagado_at guardado=%s (%s)',
+      v_a1, v_a2, v_f1, v_b1, v_b2, v_c1, v_c2, v_d1, v_d2, v_e1, v_e2, v_e3, v_ph_e1, v_ph_e3, v_est_e, v_g, v_n, v_h));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.43 Un cobro vivo de una cuenta sin ningún miembro se cancela
+do $$
+declare
+  c_caso constant text := '31.43 Si la cuenta existe pero ya no tiene ningún miembro (se borró el usuario desde el panel de Supabase), cobro_registrar_cobro devuelve cancelar_en_mp para un cobro vivo (también al repetir el aviso o con un pending nuevo) y ninguna para uno cancelado; con miembro, un cobro normal no se cancela';
+  v_a text; v_b text; v_c text; v_d text; v_antes text; v_del text;
+begin
+  perform public._test_s31_cuenta_con_cobro(30, 'p31@test.elan', 'S31 P', 'real', 'authorized');
+  v_antes := public._test_s31_cobro2('S31COB_N30', 'S31PLAN_N30', 'authorized', 0);
+  v_del := public._test_s31_sql('postgres', null, format('delete from public.miembros where user_id = %L', public._test_get('s31_u30')));
+  v_a := public._test_s31_cobro2('S31COB_N30', 'S31PLAN_N30', 'authorized', 0);
+  v_b := public._test_s31_cobro2('S31COB_N30B', 'S31PLAN_N30', 'pending', 10);
+  v_c := public._test_s31_cobro2('S31COB_N30B', 'S31PLAN_N30', 'cancelled', 20);
+  v_d := public._test_s31_cobro2('S31COB_N30C', 'S31PLAN_N30', 'cancelled', 30);
+  perform public._test_chk(c_caso,
+    v_antes = 'sin_cambios|ninguna|authorized|false|true|-' and v_del = 'OK'
+      and v_a = 'sin_cambios|cancelar_en_mp|authorized|false|true|-' and v_b = 'registrado|cancelar_en_mp|pending|false|true|-'
+      and v_c = 'actualizado|ninguna|cancelled|false|true|-' and v_d = 'registrado|ninguna|cancelled|false|true|-',
+    format('con miembro=%s | borrar el miembro=%s | sin miembro=%s | pending nuevo=%s | cancelado=%s | ya cancelado nuevo=%s', v_antes, v_del, v_a, v_b, v_c, v_d));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.44 intento_de_pago no se prende con un cobro activo
+do $$
+declare
+  c_caso constant text := '31.44 intento_de_pago es false si la cuenta ya tiene un cobro activo (authorized o paused) aunque el último intento sea más nuevo que el cobro; con un pending sigue siendo true';
+  v_a text; v_p text; v_pe text;
+begin
+  perform public._test_s31_cfg('real', 1234.50);
+  perform public._test_s31_cuenta_con_cobro(31, 'q31@test.elan', 'S31 Q', 'real', 'authorized');
+  perform public._test_s31_cuenta_con_cobro(32, 'r31@test.elan', 'S31 R', 'real', 'paused');
+  perform public._test_s31_cuenta_con_cobro(33, 's31@test.elan', 'S31 S', 'real', 'pending');
+  perform public._test_s31_sql('postgres', null, $q$update elan_privado.mp_planes set ultimo_intento_at = now() + interval '1 second' where mp_plan_id in ('S31PLAN_N31', 'S31PLAN_N32', 'S31PLAN_N33')$q$);
+  v_a := public._test_s31_ms(public._test_get('s31_u31'));
+  v_p := public._test_s31_ms(public._test_get('s31_u32'));
+  v_pe := public._test_s31_ms(public._test_get('s31_u33'));
+  perform public._test_chk(c_caso,
+    v_a = '1234.50|false|true|false' and v_p = '1234.50|false|true|false' and v_pe = '1234.50|true|true|true',
+    format('authorized=%s | paused=%s | pending=%s', v_a, v_p, v_pe));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.45 La marca de la dueña sale solo de raw_app_meta_data
+do $$
+declare
+  c_caso constant text := '31.45 fn_cobro_es_admin lee la marca elan_admin solo de raw_app_meta_data (la edita únicamente el servidor); la misma marca en raw_user_meta_data (la edita el propio usuario) NO vale: con modo prueba esa cuenta no ve el precio y cobro_preparar da PT423; la dueña sí';
+  v_uid text; v_es text; v_duena text; v_ms text; v_prep text; v_app text;
+begin
+  perform public._test_s31_cuenta(34, 't31@test.elan', 'S31 T');
+  v_uid := public._test_get('s31_u34');
+  perform public._test_s31_sql('postgres', null, format($q$update auth.users set raw_user_meta_data = '{"elan_admin": "true"}'::jsonb where id = %L$q$, v_uid));
+  perform public._test_s31_cfg('prueba', 1234.50);
+  v_es := public._test_s31_val('postgres', null, format('select public.fn_cobro_es_admin(%L)::text', v_uid));
+  v_duena := public._test_s31_val('postgres', null, format('select public.fn_cobro_es_admin(%L)::text', public._test_get('s31_u8')));
+  v_ms := public._test_s31_ms(v_uid);
+  v_prep := public._test_s31_prep(v_uid);
+  perform public._test_s31_sql('postgres', null, format($q$update auth.users set raw_app_meta_data = '{"elan_admin": "true"}'::jsonb where id = %L$q$, v_uid));
+  v_app := public._test_s31_val('postgres', null, format('select public.fn_cobro_es_admin(%L)::text', v_uid));
+  perform public._test_s31_sql('postgres', null, format($q$update auth.users set raw_app_meta_data = '{}'::jsonb where id = %L$q$, v_uid));
+  perform public._test_s31_cfg('real', 1234.50);
+  perform public._test_chk(c_caso,
+    v_es = 'false' and v_duena = 'true' and v_ms like '-|false|false|false' and v_prep like 'ERR|PT423|%' and v_app = 'true',
+    format('marca en user_meta=%s | la dueña=%s | mi_suscripcion=%s | preparar=%s | marca en app_meta=%s', v_es, v_duena, v_ms, v_prep, v_app));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.46 El panel: avisos de pagos aprobados sin fila en mp_pagos (sin_cobro)
+do $$
+declare
+  c_caso constant text := '31.46 admin_cobros_con_problemas lista como sin_cobro los avisos payment/approved que no tienen fila en mp_pagos (monto del aviso, lo demás NULL, sumo_mes false); un aviso que no es approved no sale; si después el cobro se registra y el pago se guarda, deja de salir';
+  v_a text; v_b text; v_c text; v_d text; v_e text; v_panel text; v_panel2 text;
+begin
+  v_a := public._test_s31_pago('S31PAG_SC1', 'S31COB_NOEXISTE', 1234.50, 'ARS', 'approved', 'real', 10);
+  v_b := public._test_s31_pago('S31PAG_SC2', 'S31COB_NOEXISTE', 1234.50, 'ARS', 'pending', 'real', 10);
+  v_c := public._test_s31_pago('S31PAG_SC3', 'S31COB_SC3', 1234.50, 'ARS', 'approved', 'real', 10);
+  v_panel := public._test_s31_val('authenticated', public._test_get('s31_u8'),
+    $q$select string_agg(mp_pago_id || '=' || tipo_problema || '/' || coalesce(monto::text, '-') || '/' || coalesce(estado, '-') || '/' || coalesce(moneda, '-') || '/' || coalesce(modo, '-') || '/' || coalesce(transportista_id::text, '-') || '/' || coalesce(nombre, '-') || '/' || coalesce(cuenta_existe::text, '-') || '/' || sumo_mes::text, ',' order by mp_pago_id) from public.admin_cobros_con_problemas() where mp_pago_id like 'S31PAG_SC%'$q$);
+  v_d := public._test_s31_cobro2('S31COB_SC3', 'S31PLAN_N27', 'cancelled', 20);
+  v_e := public._test_s31_pago('S31PAG_SC3', 'S31COB_SC3', 1234.50, 'ARS', 'approved', 'real', 30);
+  v_panel2 := public._test_s31_val('authenticated', public._test_get('s31_u8'),
+    $q$select string_agg(mp_pago_id || '=' || tipo_problema, ',' order by mp_pago_id) from public.admin_cobros_con_problemas() where mp_pago_id like 'S31PAG_SC%'$q$);
+  perform public._test_chk(c_caso,
+    v_a = 'cobro_desconocido|false|-' and v_b = 'cobro_desconocido|false|-' and v_c = 'cobro_desconocido|false|-'
+      and v_panel = 'S31PAG_SC1=sin_cobro/1234.50/approved/-/-/-/-/-/false,S31PAG_SC3=sin_cobro/1234.50/approved/-/-/-/-/-/false'
+      and v_d like 'registrado|%' and v_e like 'sumado|%' and v_panel2 = 'S31PAG_SC1=sin_cobro',
+    format('avisos=%s %s %s | panel=%s | cobro registrado=%s pago guardado=%s | panel después=%s', v_a, v_b, v_c, v_panel, v_d, v_e, v_panel2));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+-- 31.34 El panel con muchos pagos: primero lo que no es rechazado, después los rechazados más nuevos
+do $$
+declare
+  c_caso constant text := '31.34 admin_cobros_con_problemas con más de 100 pagos rechazados: devuelve exactamente 100; primero todo lo que NO es rechazado (un contracargo no queda tapado por 100 rechazos), después los rechazados con el más nuevo (por mp_modificado_at) arriba, y quedan afuera los más viejos';
+  v_n bigint; v_k bigint; v_contra text; v_ult_no_rech bigint; v_primer_rech text; v_ultimo text; v_esp_ultimo text;
+begin
+  insert into elan_privado.mp_pagos (mp_pago_id, transportista_id, cobro_id, monto, moneda, modo, estado, motivo, mp_modificado_at, created_at)
+  select 'S31BULK_' || lpad(g::text, 3, '0'), c.transportista_id, c.id, 1234.50, 'ARS', 'real', 'rejected', 'estado_no_aprobado', timestamptz '2027-06-01 00:00:00+00' + g * interval '1 second', now()
+    from elan_privado.mp_cobros c, generate_series(1, 105) g
+   where c.mp_cobro_id = 'S31COB_A2';
+  v_n := (public._test_s31_val('authenticated', public._test_get('s31_u8'), 'select count(*)::text from public.admin_cobros_con_problemas()'))::bigint;
+  v_k := (public._test_s31_val('authenticated', public._test_get('s31_u8'), $q$select count(*)::text from public.admin_cobros_con_problemas() where tipo_problema <> 'rechazado'$q$))::bigint;
+  v_contra := public._test_s31_val('authenticated', public._test_get('s31_u8'), $q$select count(*)::text from public.admin_cobros_con_problemas() where tipo_problema = 'contracargo'$q$);
+  v_ult_no_rech := (public._test_s31_val('authenticated', public._test_get('s31_u8'), $q$select max(n)::text from (select row_number() over () as n, tipo_problema as t from public.admin_cobros_con_problemas()) x where t <> 'rechazado'$q$))::bigint;
+  v_primer_rech := public._test_s31_val('authenticated', public._test_get('s31_u8'),
+    $q$select mp_pago_id from (select mp_pago_id, tipo_problema, row_number() over () as n from public.admin_cobros_con_problemas()) x where tipo_problema = 'rechazado' order by n limit 1$q$);
+  v_ultimo := public._test_s31_val('authenticated', public._test_get('s31_u8'),
+    $q$select mp_pago_id from (select mp_pago_id, row_number() over () as n from public.admin_cobros_con_problemas()) x where n = 100$q$);
+  v_esp_ultimo := 'S31BULK_' || lpad((105 - (100 - v_k) + 1)::text, 3, '0');
+  perform public._test_chk(c_caso,
+    v_n = 100 and v_k >= 5 and v_contra::int >= 1 and v_ult_no_rech = v_k and v_primer_rech = 'S31BULK_105' and v_ultimo = v_esp_ultimo,
+    format('filas=%s | no rechazados=%s (contracargos=%s, la última no rechazada en el lugar %s) | primer rechazado=%s | el 100.º=%s (esperado %s)', v_n, v_k, v_contra, v_ult_no_rech, v_primer_rech, v_ultimo, v_esp_ultimo));
+exception when others then
+  perform public._test_chk(c_caso, false, sqlerrm);
+end
+$$;
+
+select public._test_s31_cfg('apagado', null);
+
+drop function public._test_s31_sql(text, text, text, jsonb);
+drop function public._test_s31_val(text, text, text, jsonb);
+drop function public._test_s31_prep(text);
+drop function public._test_s31_guardar(text, numeric, text, text);
+drop function public._test_s31_cobro(text, text, text, integer);
+drop function public._test_s31_pago(text, text, numeric, text, text, text, integer);
+drop function public._test_s31_pago_ok(text, text, text, integer);
+drop function public._test_s31_ms(text);
+drop function public._test_s31_ms2(text);
+drop function public._test_s31_cobro2(text, text, text, integer);
+drop function public._test_s31_pw(integer);
+drop function public._test_s31_cfg(text, numeric);
+drop function public._test_s31_fijar(uuid, timestamptz, timestamptz);
+drop function public._test_s31_ph(text);
+drop function public._test_s31_sit(text);
+drop function public._test_s31_mas_un_mes(timestamptz);
+drop function public._test_s31_n(text);
+drop function public._test_s31_cuenta(integer, text, text);
+drop function public._test_s31_cuenta_con_cobro(integer, text, text, text, text);
+
+do $$
+begin
+  perform public._test_chk(
+    '31.35 Cierre: los helpers _test_s31_* se cayeron, los triggers de protección de las 5 tablas siguen habilitados, el trigger de proteger fin_prueba también, y la configuración quedó apagada',
+    not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname like '\_test\_s31%')
+      and (select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid
+            where not t.tgisinternal and c.relnamespace = 'elan_privado'::regnamespace
+              and c.relname in ('cobro_config', 'mp_planes', 'mp_cobros', 'mp_pagos', 'mp_eventos') and t.tgenabled = 'O') = 17
+      and (select tgenabled from pg_trigger where tgrelid = 'public.suscripciones'::regclass and tgname = 'trg_10_proteger_fin_prueba') = 'O'
+      and (select modo from elan_privado.cobro_config) = 'apagado',
+    'ver las condiciones');
 end
 $$;
 
