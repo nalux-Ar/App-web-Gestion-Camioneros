@@ -4,7 +4,7 @@ import { leerConfigWebhook, type ConfigWebhook } from './config.ts';
 import { describirError, ErrorConfig, ErrorRed } from './errores.ts';
 import { verificarFirma } from './firma.ts';
 import { crearPresupuesto, leerCuerpoLimitado, respuestaJson, type Presupuesto } from './http.ts';
-import { crearClienteMp, idMpValido, leerCuota, leerPago, type PagoMp } from './mercadopago.ts';
+import { crearClienteMp, describirFormaPago, idMpValido, leerCuota, leerPago, type PagoMp } from './mercadopago.ts';
 import type { Dependencias, Modo, Tiempos } from './tipos.ts';
 
 // Función `mp-webhook` (sin sesión): recibe los avisos de Mercado Pago.
@@ -187,6 +187,8 @@ async function procesarPago(ctx: Ctx, pagoId: string, preapprovalDeCuota: string
   }
   const cobroId = preapprovalDeCuota ?? pago.preapprovalId;
   if (cobroId === null) {
+    // DIAGNÓSTICO TEMPORAL: ver describirFormaPago.
+    ctx.registrar('pago_sin_cobro_forma', { pago_id: pago.id, estado: pago.status, ...describirFormaPago(r.cuerpo) });
     // Un pago aprobado sin suscripción puede ser plata nuestra que no supimos reconocer.
     if (pago.status === 'approved') ctx.registrar('pago_aprobado_sin_cobro', { nivel: 'error', pago_id: pago.id });
     return 'ignorado_no_es_suscripcion';

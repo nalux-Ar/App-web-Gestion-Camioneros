@@ -137,3 +137,54 @@ export function leerPago(c: unknown, esperado: string): PagoMp | null {
     preapprovalId,
   };
 }
+
+/**
+ * DIAGNÓSTICO TEMPORAL (práctica con plata simulada, 2026-12-22): el primer pago de una suscripción
+ * llegó sin el id de la suscripción en los campos que lee `leerPago`, y por eso el mes recién se suma
+ * cuando Mercado Pago reintenta el aviso de la cuota (~17 minutos). Esto deja en el registro los
+ * NOMBRES de los campos del pago (nunca sus valores) y el valor solo de los campos cuyo nombre habla de
+ * suscripción, plan o referencia, o que son tipos de Mercado Pago, y solo si el valor tiene forma de id.
+ * Nunca datos de la persona: el pagador, la tarjeta y los montos quedan solo como nombres.
+ * Se saca cuando se encuentre el campo que vincula el pago con la suscripción.
+ */
+const RUTA_CON_VALOR = /(preapproval|subscription|plan|reference|^operation_type$|^point_of_interaction\.type$|^order\.(type|id)$|^metadata\.)/i;
+// En cualquier nivel (también adentro de metadata): un tramo que habla de la persona, la tarjeta o un monto nunca lleva valor.
+const RUTA_SIN_VALOR =
+  /(^|[._])(payer|card|cardholder|identification|email|phone|dni|cuit|cuil|document|doc|name|address|zip|ip|token|amount|shipments)(?=$|[._[])/i;
+// Donde el valor lo puede poner otro sistema, solo dígitos de 7 a 11 puede ser un DNI, CUIT o teléfono: no se registra.
+const RUTA_LIBRE = /^(external_reference$|metadata\.)/;
+const SOLO_DIGITOS_PERSONALES = /^\d{7,11}$/;
+const MAX_CAMPOS = 400;
+const MAX_TEXTO = 6000;
+
+export function describirFormaPago(c: unknown): { campos: string; valores: string } {
+  const campos: string[] = [];
+  const valores: string[] = [];
+  const recorrer = (v: unknown, ruta: string, prof: number) => {
+    if (campos.length >= MAX_CAMPOS) return;
+    if (Array.isArray(v)) {
+      campos.push(`${ruta}[${v.length}]`);
+      if (v.length > 0 && prof < 4) recorrer(v[0], `${ruta}[0]`, prof + 1);
+      return;
+    }
+    if (esObjeto(v)) {
+      if (ruta) campos.push(`${ruta}{}`);
+      if (prof >= 4) return;
+      for (const k of Object.keys(v).sort()) {
+        if (!/^[A-Za-z0-9_]{1,60}$/.test(k)) continue;
+        recorrer(v[k], ruta ? `${ruta}.${k}` : k, prof + 1);
+      }
+      return;
+    }
+    campos.push(ruta);
+    if (RUTA_SIN_VALOR.test(ruta) || !RUTA_CON_VALOR.test(ruta)) return;
+    const texto = typeof v === 'number' && Number.isSafeInteger(v) ? String(v) : v;
+    if (idMpValido(texto)) {
+      if (RUTA_LIBRE.test(ruta) && SOLO_DIGITOS_PERSONALES.test(texto)) valores.push(`${ruta}=(solo dígitos, no se registra)`);
+      else valores.push(`${ruta}=${texto}`);
+    }
+    else if (v === null || v === '') valores.push(`${ruta}=(vacío)`);
+  };
+  recorrer(c, '', 0);
+  return { campos: campos.join(',').slice(0, MAX_TEXTO), valores: valores.join(',').slice(0, MAX_TEXTO) };
+}

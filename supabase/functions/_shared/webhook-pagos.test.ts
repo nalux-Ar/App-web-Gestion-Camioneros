@@ -231,6 +231,42 @@ describe('payment', () => {
     expect(eventos(w, 'pago_aprobado_sin_cobro')[0]).toMatchObject({ nivel: 'error', pago_id: PAGO });
   });
 
+  it('diagnóstico temporal: sin suscripción deja los nombres de los campos y solo los valores con forma de id permitidos', async () => {
+    const w = montar();
+    const cuerpo = pago({
+      point_of_interaction: { type: 'CHECKOUT', transaction_data: { subscription_id: null } },
+      metadata: { suscripcion_ref: 'pre123abc', nota: 'texto libre con espacios', dni: '30111222', payer: { phone: '1155550000' }, numero: '20123456' },
+      external_reference: 'ref-777',
+      operation_type: 'regular_payment',
+      order: { id: 4455, type: 'mercadopago' },
+      payer: { email: 'alguien@ejemplo.com', identification: { number: '12345678' }, id: 'pagador99' },
+      card: { last_four_digits: '1234', cardholder: { name: 'APRO' } },
+      description: 'Plan de prueba',
+    });
+    w.mundo.en('GET', U_PAGO(), { estado: 200, cuerpo });
+    expect((await avisoPago(w)).status).toBe(200);
+    const [forma] = eventos(w, 'pago_sin_cobro_forma');
+    expect(forma).toMatchObject({ pago_id: PAGO, estado: 'approved' });
+    const campos = String(forma?.campos);
+    const valores = String(forma?.valores);
+    for (const c of ['payer.email', 'payer.identification.number', 'card.last_four_digits', 'metadata.suscripcion_ref', 'transaction_amount']) {
+      expect(campos).toContain(c);
+    }
+    expect(valores).toContain('metadata.suscripcion_ref=pre123abc');
+    expect(valores).toContain('metadata.numero=(solo dígitos, no se registra)');
+    expect(campos).toContain('metadata.payer.phone');
+    expect(valores).toContain('external_reference=ref-777');
+    expect(valores).toContain('operation_type=regular_payment');
+    expect(valores).toContain('order.id=4455');
+    expect(valores).toContain('point_of_interaction.type=CHECKOUT');
+    expect(valores).toContain('point_of_interaction.transaction_data.subscription_id=(vacío)');
+    // Nada de la persona, la tarjeta, montos ni texto libre.
+    for (const v of ['30111222', '1155550000', '20123456', 'alguien', '12345678', 'pagador99', '1234.5', 'APRO', 'texto libre', 'Plan de prueba']) {
+      expect(valores).not.toContain(v);
+      expect(campos).not.toContain(v);
+    }
+  });
+
   it('pago NO aprobado sin suscripción: se ignora sin error', async () => {
     const w = montar();
     w.mundo.en('GET', U_PAGO(), { estado: 200, cuerpo: pago({ point_of_interaction: undefined, status: 'pending' }) });
